@@ -1,0 +1,392 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated field officer profile and preferences",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": {
+          "type": "string",
+          "enum": ["FORESTER", "BEAT_1_GUARD", "BEAT_2_GUARD", "BEAT_3_GUARD", "NAKA_GUARD", "TRACKER", "LABOUR"]
+        },
+        "assignedBeat": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "foresterPhone": { "type": "string" },
+        "rfoPhone": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Dynamic permanent or temporary Khodiyar Round staff member",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "staffType": { "type": "string", "enum": ["PERMANENT", "TEMPORARY"] },
+        "postOrBeat": { "type": "string" },
+        "assignedDuty": { "type": "string" },
+        "joinDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "photoPath": { "type": "string" },
+        "employmentHistory": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "staffType", "postOrBeat", "joinDate", "status", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily attendance record keyed uniquely by employeeId and date",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "date": { "type": "string" },
+        "status": { "type": "string", "enum": ["P", "A", "L", "OD", "WO", "HD"] },
+        "dutyAllocation": { "type": "string" },
+        "beat": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "employeeId", "employeeName", "date", "status", "createdAt", "updatedAt"]
+    },
+    "DailyDiary": {
+      "title": "DailyDiary",
+      "description": "Daily field diary and patrol report",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "date": { "type": "string" },
+        "post": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "dutyTime": { "type": "string" },
+        "patrolRoute": { "type": "string" },
+        "patrolStartTime": { "type": "string" },
+        "patrolEndTime": { "type": "string" },
+        "startGps": { "type": "string" },
+        "endGps": { "type": "string" },
+        "patrolDistanceKm": { "type": "number" },
+        "dayWork": { "type": "string" },
+        "wildlifeObservation": { "type": "string" },
+        "waterPointStatus": { "type": "string" },
+        "fireLineWork": { "type": "string" },
+        "otherNotes": { "type": "string" },
+        "photoPath": { "type": "string" },
+        "workflowStatus": { "type": "string", "enum": ["DRAFT", "SUBMITTED", "REVIEWED", "APPROVED"] },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "date", "post", "employeeName", "workflowStatus", "createdAt", "updatedAt"]
+    },
+    "PatrolSession": {
+      "title": "PatrolSession",
+      "description": "GPS patrol tracking route session",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "beat": { "type": "string" },
+        "date": { "type": "string" },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "distanceKm": { "type": "number" },
+        "routePoints": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "COMPLETED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "employeeName", "beat", "date", "status", "createdAt", "updatedAt"]
+    },
+    "WildlifeSighting": {
+      "title": "WildlifeSighting",
+      "description": "Biodiversity Register (Fauna & Flora) record with optional AI species analysis",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "species": { "type": "string" },
+        "maleCount": { "type": "integer" },
+        "femaleCount": { "type": "integer" },
+        "cubsCount": { "type": "integer" },
+        "totalCount": { "type": "integer" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "location": { "type": "string" },
+        "beat": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "observerName": { "type": "string" },
+        "behaviour": { "type": "string" },
+        "photoPath": { "type": "string" },
+        "videoPath": { "type": "string" },
+        "notes": { "type": "string" },
+        "aiAnalysis": { "type": "string" },
+        "restrictedLocation": { "type": "boolean" },
+        "entryCategory": { "type": "string", "enum": ["ANIMALS", "BIRDS", "REPTILES", "TREES", "SHRUBS_HERBS", "CLIMBERS"] },
+        "scientificName": { "type": "string" },
+        "leavesDesc": { "type": "string" },
+        "trunkBarkDesc": { "type": "string" },
+        "flowerDesc": { "type": "string" },
+        "fruitSeedDesc": { "type": "string" },
+        "floweringMonths": { "type": "string" },
+        "fruitingMonths": { "type": "string" },
+        "medicinalValue": { "type": "string" },
+        "wildlifeUse": { "type": "string" },
+        "conservationStatus": { "type": "string" },
+        "leafPhotoPath": { "type": "string" },
+        "trunkPhotoPath": { "type": "string" },
+        "flowerPhotoPath": { "type": "string" },
+        "fruitPhotoPath": { "type": "string" },
+        "estimatedAge": { "type": "string" },
+        "physicalCondition": { "type": "string" },
+        "habitat": { "type": "string" },
+        "indirectSigns": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "species", "totalCount", "date", "beat", "observerName", "createdAt", "updatedAt"]
+    },
+    "WaterPoint": {
+      "title": "WaterPoint",
+      "description": "Dynamic water point register entry",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "beat": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "waterLevel": { "type": "string", "enum": ["FULL", "HALF", "LOW", "EMPTY"] },
+        "inspectionDate": { "type": "string" },
+        "inspectorName": { "type": "string" },
+        "photoPath": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "beat", "waterLevel", "inspectionDate", "createdAt", "updatedAt"]
+    },
+    "WaterInspection": {
+      "title": "WaterInspection",
+      "description": "Historical inspection record for a water point",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "waterPointId": { "type": "string" },
+        "waterPointName": { "type": "string" },
+        "beat": { "type": "string" },
+        "waterLevel": { "type": "string", "enum": ["FULL", "HALF", "LOW", "EMPTY"] },
+        "inspectionDate": { "type": "string" },
+        "inspectorName": { "type": "string" },
+        "photoPath": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "waterPointId", "waterPointName", "waterLevel", "inspectionDate", "createdAt", "updatedAt"]
+    },
+    "NakaRecord": {
+      "title": "NakaRecord",
+      "description": "Digital Naka vehicle and visitor register",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "vehicleNumber": { "type": "string" },
+        "vehicleType": { "type": "string" },
+        "visitorCount": { "type": "integer" },
+        "visitPurpose": { "type": "string" },
+        "entryTime": { "type": "string" },
+        "exitTime": { "type": "string" },
+        "suspiciousActivity": { "type": "boolean" },
+        "photoPath": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "date", "vehicleNumber", "vehicleType", "visitorCount", "createdAt", "updatedAt"]
+    },
+    "IncidentRecord": {
+      "title": "IncidentRecord",
+      "description": "Preliminary incident report or official POR record",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "incidentType": { "type": "string" },
+        "dateTime": { "type": "string" },
+        "location": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "details": { "type": "string" },
+        "vehiclePersonDetails": { "type": "string" },
+        "photoPath": { "type": "string" },
+        "preliminaryAction": { "type": "string" },
+        "reportingStaff": { "type": "string" },
+        "recordCategory": { "type": "string", "enum": ["PRELIMINARY", "OFFICIAL_POR"] },
+        "porNumber": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "incidentType", "dateTime", "location", "recordCategory", "reportingStaff", "createdAt", "updatedAt"]
+    },
+    "SosAlert": {
+      "title": "SosAlert",
+      "description": "Emergency SOS alert record",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "category": { "type": "string" },
+        "dateTime": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "reportingStaff": { "type": "string" },
+        "photoPath": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["CREATED", "PENDING", "ACKNOWLEDGED", "ACTION_TAKEN", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "category", "dateTime", "reportingStaff", "status", "createdAt", "updatedAt"]
+    },
+    "ForestTask": {
+      "title": "ForestTask",
+      "description": "Field work, fire management, or patrol task assignment",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "assignedTo": { "type": "string" },
+        "beat": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"] },
+        "status": { "type": "string", "enum": ["PENDING", "IN_PROGRESS", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "category", "status", "createdAt", "updatedAt"]
+    },
+    "ForestDocument": {
+      "title": "ForestDocument",
+      "description": "Circulars, fire-line plans, and official field documents",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "docNumber": { "type": "string" },
+        "date": { "type": "string" },
+        "filePath": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "category", "date", "createdAt", "updatedAt"]
+    },
+    "FieldNotification": {
+      "title": "FieldNotification",
+      "description": "Operational notifications and water/SOS alerts",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "dateTime": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "body", "category", "dateTime", "read", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Security and activity audit trail",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "action": { "type": "string" },
+        "module": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "summary": { "type": "string" },
+        "dateTime": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "action", "module", "actorName", "actorRole", "dateTime", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated officer profile and role settings"
+    },
+    "/staff/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Shared global dynamic staff register for Khodiyar Round across all signed-in devices"
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Shared global daily attendance records across all signed-in devices"
+    },
+    "/diary/{diaryId}": {
+      "schema": { "$ref": "#/entities/DailyDiary" },
+      "description": "Shared global daily field diaries and official reports"
+    },
+    "/patrols/{patrolId}": {
+      "schema": { "$ref": "#/entities/PatrolSession" },
+      "description": "Shared global GPS patrol tracking routes"
+    },
+    "/sightings/{sightingId}": {
+      "schema": { "$ref": "#/entities/WildlifeSighting" },
+      "description": "Shared global wildlife sightings and biodiversity register"
+    },
+    "/waterpoints/{waterPointId}": {
+      "schema": { "$ref": "#/entities/WaterPoint" },
+      "description": "Shared global water points status register"
+    },
+    "/water_inspections/{inspectionId}": {
+      "schema": { "$ref": "#/entities/WaterInspection" },
+      "description": "Shared global historical water point inspection logs"
+    },
+    "/naka_records/{nakaId}": {
+      "schema": { "$ref": "#/entities/NakaRecord" },
+      "description": "Shared global digital Naka vehicle and visitor register"
+    },
+    "/incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/IncidentRecord" },
+      "description": "Shared global preliminary incident reports and official POR records"
+    },
+    "/sos_alerts/{sosId}": {
+      "schema": { "$ref": "#/entities/SosAlert" },
+      "description": "Shared global SOS emergency alerts"
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ForestTask" },
+      "description": "Shared global field work, fire-line, and beat tasks"
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/ForestDocument" },
+      "description": "Shared global forest department documents and fire plans"
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/FieldNotification" },
+      "description": "Shared global field alerts and operational notifications"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Shared global immutable security and operational audit logs"
+    }
+  }
+}

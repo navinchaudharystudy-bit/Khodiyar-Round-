@@ -1,0 +1,15 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Primary Khodiyar Round Vault storage path (documents, PDFs, photos)
+    match /khodiyarroundfieldapp/vault/{allPaths=**} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Legacy vault path compatibility (existing uploaded files)
+    match /khodiyar_vault/{allPaths=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

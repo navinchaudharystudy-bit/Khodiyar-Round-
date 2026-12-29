@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="field_photos" path="field_photos/" />
+    <files-path name="gps_camera" path="gps_camera/" />
+    <files-path name="vault_docs" path="vault_docs/" />
+    <cache-path name="shared_exports" path="exports/" />
+    <cache-path name="navin_ai_pdfs" path="navin_ai_pdfs/" />
+    <cache-path name="gps_camera_pdfs" path="gps_camera_pdfs/" />
+</paths>

@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Khodiyar Round</string>
+    <string name="app_full_title">Khodiyar Round</string>
+    <string name="department_name">ગુજરાત વન વિભાગ</string>
+    <string name="sanctuary_location">ગિરનાર અભયારણ્ય, જુનાગઢ, ગુજરાત</string>
+    <string name="ai_disclaimer">AI દ્વારા કરવામાં આવેલું અવલોકન પ્રાથમિક છે. અંતિમ ઓળખ અધિકૃત વન વિભાગના કર્મચારી દ્વારા ચકાસવી જરૂરી છે.</string>
+    <string name="nav_home">હોમ</string>
+    <string name="nav_diary">ડાયરી</string>
+    <string name="nav_attendance">હાજરી</string>
+    <string name="nav_wildlife">જૈવવિવિધતા</string>
+    <string name="nav_more">વધુ</string>
+    <string name="sos_label">SOS</string>
+    <string name="sign_in_with_google">Google વડે લોગિન કરો</string>
+</resources>

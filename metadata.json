@@ -1,0 +1,6 @@
+{
+  "name": "Khodiyar Round",
+  "description": "Khodiyar Round - ગુજરાત વન વિભાગ (ગિરનાર અભયારણ્ય, જુનાગઢ)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

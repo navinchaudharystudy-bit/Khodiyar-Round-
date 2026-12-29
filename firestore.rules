@@ -1,0 +1,792 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net (never allow unauthenticated/public access)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-\\.]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email == 'navinbhaichaudhary108@gmail.com' &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasAccessDoc() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/app_user_access/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return isAdmin()
+        ? 'super_admin'
+        : (hasAccessDoc() &&
+           get(/databases/$(database)/documents/app_user_access/$(request.auth.uid)).data.get('verificationStatus', '') == 'approved'
+            ? get(/databases/$(database)/documents/app_user_access/$(request.auth.uid)).data.get('accessLevel', '')
+            : (hasUserDoc()
+                ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '')
+                : ''));
+    }
+
+    function isForesterUser() {
+      return isSignedIn() &&
+             hasUserDoc() &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['FORESTER', 'OFFICER', 'forester', 'officer', 'admin', 'super_admin'];
+    }
+
+    function isSuperAdmin() {
+      return isAdmin() || userRole() in ['super_admin', 'SUPER_ADMIN'];
+    }
+
+    function isAdminOrForester() {
+      return isSuperAdmin() ||
+             isForesterUser() ||
+             userRole() in ['admin', 'ADMIN', 'FORESTER', 'OFFICER', 'forester', 'officer'];
+    }
+
+    function isAuthorizedStaff() {
+      return isSignedIn();
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time + duration.value(2, 'm');
+    }
+
+    function hasValidUpdatedAt(data) {
+      return !('updatedAt' in data) || data.updatedAt == null || isValidTimestamp(data.updatedAt);
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isRequiredString(data, key, minLen, maxLen) {
+      return (key in data) && data[key] is string && data[key].size() >= minLen && data[key].size() <= maxLen;
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is number);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is bool);
+    }
+
+    function optStr(data, key, maxLen) {
+      return data.get(key, '') == null || (data.get(key, '') is string && data.get(key, '').size() <= maxLen);
+    }
+
+    function hasValidAuditMetadata(data) {
+      return (!('createdBy' in data) || data.createdBy == null || data.createdBy is string) &&
+             (!('ownerUid' in data) || data.ownerUid == null || data.ownerUid is string) &&
+             (!('beatName' in data) || data.beatName == null || data.beatName is string) &&
+             (!('userEmail' in data) || data.userEmail == null || data.userEmail is string) &&
+             (!('syncStatus' in data) || data.syncStatus == null || data.syncStatus is string) &&
+             (!('updatedAt' in data) || data.updatedAt == null || isValidTimestamp(data.updatedAt));
+    }
+
+    function isOwnerOrAdmin() {
+      return isAdminOrForester() ||
+             (existing().get('ownerUid', '') == request.auth.uid) ||
+             (existing().get('createdBy', '') == request.auth.uid);
+    }
+
+    // --- Validation Helpers ---
+    function isValidUserProfile(data, userId) {
+      return (!('userId' in data) || data.userId == userId) &&
+             (!('uid' in data) || data.uid == userId) &&
+             isOptionalString(data, 'email', 240) &&
+             isOptionalString(data, 'displayName', 160) &&
+             isOptionalString(data, 'name', 160) &&
+             (!('role' in data) || data.role in [
+               'OFFICER', 'FORESTER', 'BEAT_1_GUARD', 'BEAT_2_GUARD', 'BEAT_3_GUARD',
+               'NAKA_GUARD', 'TRACKER', 'LABOUR',
+               'super_admin', 'admin', 'forester', 'officer', 'staff', 'verified_member', 'read_only', 'pending'
+             ]) &&
+             isOptionalString(data, 'status', 40) &&
+             isOptionalString(data, 'assignedBeat', 120) &&
+             isOptionalString(data, 'mobileNumber', 30) &&
+             isOptionalString(data, 'foresterPhone', 30) &&
+             isOptionalString(data, 'rfoPhone', 30) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidEmployee(data) {
+      return isOptionalString(data, 'name', 160) &&
+             (!('staffType' in data) || data.staffType in ['PERMANENT', 'TEMPORARY']) &&
+             isOptionalString(data, 'postOrBeat', 160) &&
+             isOptionalString(data, 'joinDate', 40) &&
+             (!('status' in data) || data.status in ['ACTIVE', 'INACTIVE']) &&
+             isOptionalString(data, 'mobileNumber', 30) &&
+             isOptionalString(data, 'assignedDuty', 2000) &&
+             isOptionalString(data, 'photoPath', 800) &&
+             isOptionalString(data, 'employmentHistory', 4000) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidAttendance(data) {
+      return isOptionalString(data, 'employeeId', 160) &&
+             isOptionalString(data, 'employeeName', 160) &&
+             isOptionalString(data, 'date', 30) &&
+             (!('status' in data) || data.status in ['P', 'A', 'L', 'OD', 'WO', 'HD', 'CL', 'EL', 'ML']) &&
+             isOptionalString(data, 'dutyAllocation', 160) &&
+             isOptionalString(data, 'beat', 120) &&
+             isOptionalString(data, 'notes', 1000) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidDailyDiary(data) {
+      return optStr(data, 'date', 30) &&
+             optStr(data, 'post', 160) &&
+             optStr(data, 'employeeName', 160) &&
+             (!('workflowStatus' in data) || data.workflowStatus in ['DRAFT', 'SUBMITTED', 'REVIEWED', 'APPROVED']) &&
+             optStr(data, 'dayWork', 4000) &&
+             optStr(data, 'wildlifeObservation', 4000) &&
+             optStr(data, 'otherNotes', 2000) &&
+             (data.get('patrolDistanceKm', 0) is number) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidPatrolSession(data) {
+      return optStr(data, 'employeeName', 160) &&
+             optStr(data, 'beat', 160) &&
+             optStr(data, 'date', 30) &&
+             (!('status' in data) || data.status in ['ACTIVE', 'PAUSED', 'COMPLETED']) &&
+             (data.get('distanceKm', 0) is number) &&
+             optStr(data, 'routePoints', 100000) &&
+             optStr(data, 'notes', 2000) &&
+             hasValidAuditMetadata(data);
+    }
+
+    // Kept concise so CEL evaluation stays well under Firestore's 1000-expression limit.
+    function isValidWildlifeSighting(data) {
+      return optStr(data, 'species', 200) &&
+             optStr(data, 'date', 30) &&
+             optStr(data, 'beat', 160) &&
+             optStr(data, 'observerName', 160) &&
+             optStr(data, 'entryCategory', 60) &&
+             optStr(data, 'scientificName', 200) &&
+             optStr(data, 'englishName', 200) &&
+             optStr(data, 'safetyBadge', 40) &&
+             optStr(data, 'verificationStatus', 40) &&
+             optStr(data, 'notes', 4000) &&
+             optStr(data, 'aiAnalysis', 12000) &&
+             optStr(data, 'photoPath', 1000) &&
+             optStr(data, 'videoPath', 1000) &&
+             (data.get('totalCount', 0) is number) &&
+             (data.get('maleCount', 0) is number) &&
+             (data.get('femaleCount', 0) is number) &&
+             (data.get('cubsCount', 0) is number) &&
+             (data.get('latitude', 0) is number) &&
+             (data.get('longitude', 0) is number) &&
+             (data.get('restrictedLocation', false) is bool) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidWaterPoint(data) {
+      return isOptionalString(data, 'name', 200) &&
+             isOptionalString(data, 'beat', 160) &&
+             (!('waterLevel' in data) || data.waterLevel in ['FULL', 'HALF', 'LOW', 'EMPTY']) &&
+             isOptionalString(data, 'inspectionDate', 30) &&
+             isOptionalNumber(data, 'latitude') &&
+             isOptionalNumber(data, 'longitude') &&
+             isOptionalString(data, 'inspectorName', 160) &&
+             isOptionalString(data, 'photoPath', 800) &&
+             isOptionalString(data, 'notes', 2000) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidWaterInspection(data) {
+      return isOptionalString(data, 'waterPointId', 160) &&
+             isOptionalString(data, 'waterPointName', 200) &&
+             isOptionalString(data, 'beat', 160) &&
+             (!('waterLevel' in data) || data.waterLevel in ['FULL', 'HALF', 'LOW', 'EMPTY']) &&
+             isOptionalString(data, 'inspectionDate', 30) &&
+             isOptionalString(data, 'inspectorName', 160) &&
+             isOptionalString(data, 'photoPath', 800) &&
+             isOptionalString(data, 'notes', 2000) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidNakaRecord(data) {
+      return isOptionalString(data, 'date', 30) &&
+             isOptionalString(data, 'time', 40) &&
+             isOptionalString(data, 'vehicleNumber', 60) &&
+             isOptionalString(data, 'vehicleType', 100) &&
+             isOptionalNumber(data, 'visitorCount') &&
+             isOptionalString(data, 'visitPurpose', 500) &&
+             isOptionalString(data, 'entryTime', 40) &&
+             isOptionalString(data, 'exitTime', 40) &&
+             isOptionalBool(data, 'suspiciousActivity') &&
+             isOptionalString(data, 'photoPath', 800) &&
+             isOptionalString(data, 'notes', 2000) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidIncident(data) {
+      return isOptionalString(data, 'incidentType', 160) &&
+             isOptionalString(data, 'dateTime', 60) &&
+             isOptionalString(data, 'location', 400) &&
+             isOptionalNumber(data, 'latitude') &&
+             isOptionalNumber(data, 'longitude') &&
+             isOptionalString(data, 'details', 6000) &&
+             isOptionalString(data, 'vehiclePersonDetails', 2000) &&
+             isOptionalString(data, 'photoPath', 800) &&
+             isOptionalString(data, 'preliminaryAction', 3000) &&
+             isOptionalString(data, 'reportingStaff', 160) &&
+             (!('recordCategory' in data) || data.recordCategory in ['PRELIMINARY', 'OFFICIAL_POR']) &&
+             isOptionalString(data, 'porNumber', 100) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidSosAlert(data) {
+      return isOptionalString(data, 'category', 160) &&
+             isOptionalString(data, 'dateTime', 60) &&
+             isOptionalNumber(data, 'latitude') &&
+             isOptionalNumber(data, 'longitude') &&
+             isOptionalString(data, 'reportingStaff', 160) &&
+             isOptionalString(data, 'photoPath', 1000) &&
+             isOptionalString(data, 'message', 4000) &&
+             (!('status' in data) || data.status in ['CREATED', 'PENDING', 'ACKNOWLEDGED', 'ACTION_TAKEN', 'RESOLVED']) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidTask(data) {
+      return isOptionalString(data, 'title', 300) &&
+             isOptionalString(data, 'description', 4000) &&
+             isOptionalString(data, 'category', 120) &&
+             isOptionalString(data, 'assignedTo', 160) &&
+             isOptionalString(data, 'beat', 160) &&
+             isOptionalString(data, 'dueDate', 40) &&
+             (!('priority' in data) || data.priority in ['LOW', 'MEDIUM', 'HIGH', 'URGENT']) &&
+             (!('status' in data) || data.status in ['PENDING', 'IN_PROGRESS', 'COMPLETED']) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidDocument(data) {
+      return optStr(data, 'title', 300) &&
+             optStr(data, 'category', 160) &&
+             optStr(data, 'customCategory', 160) &&
+             optStr(data, 'beat', 160) &&
+             (data.get('isPinned', false) is bool) &&
+             optStr(data, 'fileName', 300) &&
+             optStr(data, 'downloadURL', 4000) &&
+             optStr(data, 'assetSummaryJson', 60000) &&
+             optStr(data, 'folderId', 160) &&
+             optStr(data, 'notes', 20000) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidDocumentAsset(data) {
+      return isRequiredString(data, 'docId', 1, 160) &&
+             isRequiredString(data, 'assetId', 1, 200) &&
+             data.assetKind in ['PDF', 'PHOTO'] &&
+             isOptionalString(data, 'mimeType', 100) &&
+             isOptionalString(data, 'fileName', 300) &&
+             (data.chunkIndex is int && data.chunkIndex >= 0) &&
+             (data.totalChunks is int && data.totalChunks >= 1) &&
+             isRequiredString(data, 'data', 1, 900000) &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidNotification(data) {
+      return isOptionalString(data, 'title', 300) &&
+             isOptionalString(data, 'body', 2000) &&
+             isOptionalString(data, 'category', 120) &&
+             isOptionalString(data, 'dateTime', 60) &&
+             isOptionalBool(data, 'read') &&
+             hasValidAuditMetadata(data);
+    }
+
+    function isValidAuditLog(data) {
+      return isOptionalString(data, 'action', 160) &&
+             isOptionalString(data, 'module', 120) &&
+             isOptionalString(data, 'actorName', 160) &&
+             isOptionalString(data, 'actorRole', 120) &&
+             isOptionalString(data, 'summary', 2000) &&
+             isOptionalString(data, 'dateTime', 60) &&
+             hasValidAuditMetadata(data);
+    }
+
+    // --- User Root & Scoped Operational Subcollections ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdminOrForester());
+      allow list: if isAdminOrForester() || isOwner(userId);
+      allow create, update: if isValidId(userId) && (isOwner(userId) || isAdminOrForester()) &&
+                               isValidUserProfile(incoming(), userId);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+
+      match /employees/{employeeId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(employeeId) && (isOwner(userId) || isAdminOrForester()) && isValidEmployee(incoming());
+        allow delete: if isValidId(employeeId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /attendance/{attendanceId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(attendanceId) && (isOwner(userId) || isAdminOrForester()) && isValidAttendance(incoming());
+        allow delete: if isValidId(attendanceId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /daily_diaries/{diaryId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(diaryId) && (isOwner(userId) || isAdminOrForester()) && isValidDailyDiary(incoming());
+        allow delete: if isValidId(diaryId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /patrols/{patrolId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(patrolId) && (isOwner(userId) || isAdminOrForester()) && isValidPatrolSession(incoming());
+        allow delete: if isValidId(patrolId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /wildlife_sightings/{sightingId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(sightingId) && (isOwner(userId) || isAdminOrForester()) && isValidWildlifeSighting(incoming());
+        allow delete: if isValidId(sightingId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /water_points/{waterPointId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(waterPointId) && (isOwner(userId) || isAdminOrForester()) && isValidWaterPoint(incoming());
+        allow delete: if isValidId(waterPointId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /water_inspections/{inspectionId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(inspectionId) && (isOwner(userId) || isAdminOrForester()) && isValidWaterInspection(incoming());
+        allow delete: if isValidId(inspectionId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /naka_records/{nakaId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(nakaId) && (isOwner(userId) || isAdminOrForester()) && isValidNakaRecord(incoming());
+        allow delete: if isValidId(nakaId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /incidents/{incidentId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(incidentId) && (isOwner(userId) || isAdminOrForester()) && isValidIncident(incoming());
+        allow delete: if isValidId(incidentId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /sos_alerts/{sosId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(sosId) && (isOwner(userId) || isAdminOrForester()) && isValidSosAlert(incoming());
+        allow delete: if isValidId(sosId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /tasks/{taskId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(taskId) && (isOwner(userId) || isAdminOrForester()) && isValidTask(incoming());
+        allow delete: if isValidId(taskId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /documents/{docId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(docId) && (isOwner(userId) || isAdminOrForester()) && isValidDocument(incoming());
+        allow delete: if isValidId(docId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /notifications/{notifId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(notifId) && (isOwner(userId) || isAdminOrForester()) && isValidNotification(incoming());
+        allow delete: if isValidId(notifId) && (isOwner(userId) || isAdminOrForester());
+      }
+      match /audit_logs/{logId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create: if isValidId(logId) && (isOwner(userId) || isAdminOrForester()) && isValidAuditLog(incoming());
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Shared Global Operational Collections (Authenticated Team Access) ---
+    match /staff/{employeeId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(employeeId) && isAuthorizedStaff() && isValidEmployee(incoming());
+      allow delete: if isValidId(employeeId) && isOwnerOrAdmin();
+    }
+
+    match /attendance/{attendanceId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(attendanceId) && isAuthorizedStaff() && isValidAttendance(incoming());
+      allow delete: if isValidId(attendanceId) && isOwnerOrAdmin();
+    }
+
+    match /diary/{diaryId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(diaryId) && isAuthorizedStaff() && isValidDailyDiary(incoming());
+      allow delete: if isValidId(diaryId) && isOwnerOrAdmin();
+    }
+
+    match /digital_diary/{noteId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(noteId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'date', 30) &&
+                               isOptionalString(incoming(), 'time', 40) &&
+                               isOptionalString(incoming(), 'title', 300) &&
+                               isOptionalString(incoming(), 'beatOrLocation', 200) &&
+                               isOptionalString(incoming(), 'content', 20000) &&
+                               isOptionalString(incoming(), 'attachmentsJson', 80000) &&
+                               isOptionalBool(incoming(), 'isPinned') &&
+                               isOptionalString(incoming(), 'authorName', 160) &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(noteId) && isOwnerOrAdmin();
+    }
+
+    match /patrols/{patrolId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(patrolId) && isAuthorizedStaff() && isValidPatrolSession(incoming());
+      allow delete: if isValidId(patrolId) && isOwnerOrAdmin();
+    }
+
+    match /patrol_tracks/{trackId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(trackId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'patrolId', 160) &&
+                               isOptionalString(incoming(), 'beatName', 160) &&
+                               isOptionalString(incoming(), 'date', 30) &&
+                               isOptionalString(incoming(), 'customTitle', 300) &&
+                               isOptionalString(incoming(), 'notes', 2000) &&
+                               isOptionalString(incoming(), 'trackJson', 80000) &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(trackId) && isOwnerOrAdmin();
+    }
+
+    match /sightings/{sightingId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(sightingId) && isAuthorizedStaff() && isValidWildlifeSighting(incoming());
+      allow delete: if isValidId(sightingId) && isOwnerOrAdmin();
+    }
+
+    match /biodiversity/{docId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(docId) && isAuthorizedStaff() && isValidWildlifeSighting(incoming());
+      allow delete: if isValidId(docId) && isOwnerOrAdmin();
+    }
+
+    match /lions/{lionId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(lionId) && isAuthorizedStaff() && hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(lionId) && isOwnerOrAdmin();
+    }
+
+    match /waterpoints/{waterPointId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(waterPointId) && isAuthorizedStaff() && isValidWaterPoint(incoming());
+      allow delete: if isValidId(waterPointId) && isOwnerOrAdmin();
+    }
+
+    match /water_inspections/{inspectionId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(inspectionId) && isAuthorizedStaff() && isValidWaterInspection(incoming());
+      allow delete: if isValidId(inspectionId) && isOwnerOrAdmin();
+    }
+
+    match /naka_records/{nakaId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(nakaId) && isAuthorizedStaff() && isValidNakaRecord(incoming());
+      allow delete: if isValidId(nakaId) && isOwnerOrAdmin();
+    }
+
+    match /naka/{nakaId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(nakaId) && isAuthorizedStaff() && isValidNakaRecord(incoming());
+      allow delete: if isValidId(nakaId) && isOwnerOrAdmin();
+    }
+
+    match /incidents/{incidentId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(incidentId) && isAuthorizedStaff() && isValidIncident(incoming());
+      allow delete: if isValidId(incidentId) && isOwnerOrAdmin();
+    }
+
+    match /por/{porId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(porId) && isAuthorizedStaff() && isValidIncident(incoming());
+      allow delete: if isValidId(porId) && isOwnerOrAdmin();
+    }
+
+    match /sos_alerts/{sosId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(sosId) && isAuthorizedStaff() && isValidSosAlert(incoming());
+      allow delete: if isValidId(sosId) && isOwnerOrAdmin();
+    }
+
+    match /tasks/{taskId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(taskId) && isAuthorizedStaff() && isValidTask(incoming());
+      allow delete: if isValidId(taskId) && isOwnerOrAdmin();
+    }
+
+    match /documents/{docId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(docId) && isAuthorizedStaff() && isValidDocument(incoming());
+      allow delete: if isValidId(docId) && isOwnerOrAdmin();
+    }
+
+    match /vault_folders/{folderId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(folderId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'name', 160) &&
+                               isOptionalString(incoming(), 'parentId', 160) &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(folderId) && isOwnerOrAdmin();
+    }
+
+    match /map_folders/{folderId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(folderId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'name', 160) &&
+                               isOptionalString(incoming(), 'parentId', 160) &&
+                               isOptionalString(incoming(), 'color', 30) &&
+                               isOptionalBool(incoming(), 'isExpanded') &&
+                               isOptionalBool(incoming(), 'isVisible') &&
+                               isOptionalNumber(incoming(), 'sortOrder') &&
+                               isOptionalBool(incoming(), 'isDefaultSeed') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(folderId) && isOwnerOrAdmin();
+    }
+
+    match /map_layers/{layerId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(layerId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'folderId', 160) &&
+                               isOptionalString(incoming(), 'name', 220) &&
+                               isOptionalString(incoming(), 'fileName', 280) &&
+                               isOptionalString(incoming(), 'sourceType', 30) &&
+                               isOptionalString(incoming(), 'color', 30) &&
+                               isOptionalBool(incoming(), 'isVisible') &&
+                               isOptionalNumber(incoming(), 'placemarkCount') &&
+                               isOptionalNumber(incoming(), 'lineCount') &&
+                               isOptionalNumber(incoming(), 'polygonCount') &&
+                               isOptionalString(incoming(), 'featuresJson', 850000) &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(layerId) && isOwnerOrAdmin();
+    }
+
+    match /vault_categories/{categoryId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(categoryId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'name', 180) &&
+                               isOptionalBool(incoming(), 'isDefault') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(categoryId) && isAuthorizedStaff();
+    }
+
+    match /document_assets/{chunkDocId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(chunkDocId) && isAuthorizedStaff() && isValidDocumentAsset(incoming());
+      allow delete: if isValidId(chunkDocId) && isOwnerOrAdmin();
+    }
+
+    match /notifications/{notifId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(notifId) && isAuthorizedStaff() && isValidNotification(incoming());
+      allow delete: if isValidId(notifId) && isOwnerOrAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create: if isValidId(logId) && isAuthorizedStaff() && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    match /app_config/ai_settings {
+      allow get: if isAuthorizedStaff();
+      allow list: if false;
+      allow create, update: if isAdminOrForester() &&
+                               isOptionalString(incoming(), 'encryptedKey', 1000) &&
+                               isOptionalString(incoming(), 'iv', 160) &&
+                               isOptionalString(incoming(), 'model', 100) &&
+                               isOptionalString(incoming(), 'updatedBy', 160) &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isAdminOrForester();
+    }
+
+    match /app_config/gps_tracking_config {
+      allow get: if isAuthorizedStaff();
+      allow list: if false;
+      allow create, update: if isAdminOrForester() &&
+                               isOptionalNumber(incoming(), 'intervalMs') &&
+                               isOptionalNumber(incoming(), 'minDistanceMeters') &&
+                               isOptionalNumber(incoming(), 'autoReportHourIst') &&
+                               isOptionalNumber(incoming(), 'autoReportMinuteIst') &&
+                               isOptionalString(incoming(), 'updatedBy', 160) &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isSuperAdmin();
+    }
+
+    match /staff_gps_locations/{locId} {
+      allow get, list: if isAuthorizedStaff() && (isAdminOrForester() || resource.data.get('ownerUid', '') == request.auth.uid);
+      allow create, update: if isValidId(locId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'uniqueLocationId', 200) &&
+                               isOptionalString(incoming(), 'staffId', 160) &&
+                               isOptionalNumber(incoming(), 'latitude') &&
+                               isOptionalNumber(incoming(), 'longitude') &&
+                               isOptionalNumber(incoming(), 'timestamp') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if false;
+    }
+
+    match /staff_gps_status/{staffDocId} {
+      allow get, list: if isAuthorizedStaff() && (isAdminOrForester() || resource.data.get('ownerUid', '') == request.auth.uid);
+      allow create, update: if isValidId(staffDocId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'staffId', 160) &&
+                               isOptionalNumber(incoming(), 'latitude') &&
+                               isOptionalNumber(incoming(), 'longitude') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isSuperAdmin();
+    }
+
+    match /gps_daily_reports/{reportId} {
+      allow get, list: if isAuthorizedStaff() && (isAdminOrForester() || resource.data.get('ownerUid', '') == request.auth.uid);
+      allow create, update: if isValidId(reportId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'reportDate', 30) &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isAdminOrForester();
+    }
+
+    match /hierarchy/{nodeId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(nodeId) && isAdminOrForester() &&
+                               isOptionalString(incoming(), 'positionTitle', 200) &&
+                               isOptionalNumber(incoming(), 'level') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(nodeId) && isAdminOrForester();
+    }
+
+    match /forest_tree_nodes/{nodeId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(nodeId) && isAdminOrForester() &&
+                               isOptionalString(incoming(), 'title_gu', 220) &&
+                               isOptionalString(incoming(), 'title_en', 220) &&
+                               isOptionalNumber(incoming(), 'level') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(nodeId) && isAdminOrForester();
+    }
+
+    match /flora_profiles/{profileId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(profileId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'speciesKey', 160) &&
+                               isOptionalString(incoming(), 'gujaratiName', 200) &&
+                               isOptionalString(incoming(), 'aiResearchJson', 65000) &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(profileId) && isAdminOrForester();
+    }
+
+    match /flora_photos/{photoId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(photoId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'treeId', 160) &&
+                               isOptionalString(incoming(), 'imagePath', 1000) &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(photoId) && isOwnerOrAdmin();
+    }
+
+    match /flora_observations/{obsId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(obsId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'treeId', 160) &&
+                               isOptionalString(incoming(), 'date', 30) &&
+                               isOptionalString(incoming(), 'beat', 160) &&
+                               isOptionalNumber(incoming(), 'treeCount') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(obsId) && isOwnerOrAdmin();
+    }
+
+    // --- 5-Level RBAC User Access & Verification Queue ---
+    match /app_user_access/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdminOrForester());
+      allow list: if isAdminOrForester();
+      allow create, update: if isValidId(userId) && isSignedIn() && (
+        isSuperAdmin() || (
+          isOwner(userId) &&
+          incoming().get('verificationStatus', 'pending') == 'pending' &&
+          incoming().get('accessLevel', 'pending') == 'pending' &&
+          hasValidAuditMetadata(incoming())
+        )
+      );
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // --- Role Passwords (SHA-256 hashes only; Admin CANNOT modify super_admin) ---
+    match /settings/rolePasswords {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isAdminOrForester() && hasValidAuditMetadata(incoming());
+      allow update: if (
+        isSuperAdmin() ||
+        (isAdminOrForester() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['super_admin']))
+      ) && hasValidAuditMetadata(incoming());
+      allow delete: if false;
+    }
+
+    // --- Creator Profile & Help Center (Readable by signed-in users; editable strictly by Super Admin) ---
+    match /settings/creatorProfile {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isSuperAdmin() &&
+                               optStr(incoming(), 'gujaratiName', 200) &&
+                               optStr(incoming(), 'designation', 300) &&
+                               optStr(incoming(), 'posting', 800) &&
+                               optStr(incoming(), 'nativePlace', 400) &&
+                               optStr(incoming(), 'purpose', 1000) &&
+                               optStr(incoming(), 'email', 240) &&
+                               optStr(incoming(), 'phone', 60) &&
+                               optStr(incoming(), 'photoBase64', 400000) &&
+                               optStr(incoming(), 'socialLinksJson', 20000) &&
+                               isOptionalNumber(incoming(), 'updatedAtMillis') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if false;
+    }
+
+    // --- App Help & Feedback Inbox (Any signed-in user can submit; ONLY Super Admin can read/delete) ---
+    match /appFeedback/{feedbackId} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isValidId(feedbackId) && isSignedIn() &&
+                       isRequiredString(incoming(), 'message', 1, 4000) &&
+                       optStr(incoming(), 'senderName', 160) &&
+                       optStr(incoming(), 'beatName', 160) &&
+                       optStr(incoming(), 'senderEmail', 240) &&
+                       isOptionalNumber(incoming(), 'createdAtMillis') &&
+                       hasValidAuditMetadata(incoming());
+      allow update: if false;
+      allow delete: if isValidId(feedbackId) && isSuperAdmin();
+    }
+
+    // --- Official Field Registers (Offline-first sync for Hadban, Rescue, Maraan, Wildlife Obs & Custom Registers) ---
+    match /field_registers/{docId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create: if isValidId(docId) && isAuthorizedStaff() &&
+                       optStr(incoming(), 'registerType', 80) &&
+                       optStr(incoming(), 'recordId', 120) &&
+                       optStr(incoming(), 'payloadJson', 50000) &&
+                       hasValidAuditMetadata(incoming());
+      allow update: if isValidId(docId) && isOwnerOrAdmin() &&
+                       optStr(incoming(), 'registerType', 80) &&
+                       optStr(incoming(), 'recordId', 120) &&
+                       optStr(incoming(), 'payloadJson', 50000) &&
+                       hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(docId) && isOwnerOrAdmin();
+    }
+  }
+}

@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ગુજરાત વન વિભાગ — રજિસ્ટર મેપ વ્યુ</title>
+  <link rel="stylesheet" href="https://gis.local/assets/leaflet/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0B3624;
+      font-family: "Noto Serif Gujarati", Georgia, sans-serif;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+      min-height: 420px;
+      position: relative;
+      z-index: 10;
+      background: #0B3624;
+    }
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      background: rgba(11, 54, 36, 0.72) !important;
+      color: #EBD17E !important;
+      padding: 1px 5px !important;
+      border-top-left-radius: 6px;
+    }
+    .leaflet-control-attribution a { color: #F5F1E1 !important; }
+    .leaflet-popup-content-wrapper {
+      background: #FFFFFF;
+      color: #1E293B;
+      border-radius: 14px;
+      border: 1.5px solid #D4AF37;
+      box-shadow: 0 8px 24px rgba(11, 54, 36, 0.35);
+      padding: 0;
+    }
+    .leaflet-popup-content {
+      margin: 11px 13px;
+      min-width: 210px;
+      max-width: 260px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .leaflet-popup-tip {
+      background: #FFFFFF;
+      border: 1px solid #D4AF37;
+    }
+    .reg-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 700;
+      margin-bottom: 5px;
+      letter-spacing: 0.2px;
+    }
+    .reg-title {
+      font-weight: 800;
+      color: #0B3624;
+      font-size: 13.5px;
+      margin-bottom: 4px;
+      line-height: 1.3;
+    }
+    .reg-meta {
+      color: #475569;
+      font-size: 11.2px;
+      margin-bottom: 2px;
+    }
+    .reg-gps {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 10.8px;
+      color: #0B3624;
+      background: #F5F1E1;
+      border: 1px solid rgba(212, 175, 55, 0.55);
+      border-radius: 7px;
+      padding: 3px 6px;
+      margin-top: 5px;
+      display: inline-block;
+    }
+    .reg-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .reg-btn {
+      flex: 1;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      font-family: inherit;
+    }
+    .reg-btn-detail {
+      background: #0B3624;
+      color: #FFFFFF;
+    }
+    .reg-btn-dir {
+      background: #D4AF37;
+      color: #0B3624;
+    }
+    .pin-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pin-damaged-ring {
+      position: absolute;
+      top: -3px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 3px solid #DC2626;
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.35);
+      pointer-events: none;
+    }
+    .my-loc-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #2563EB;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.32), 0 2px 8px rgba(0, 0, 0, 0.4);
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script src="https://gis.local/assets/leaflet/leaflet.js"></script>
+  <script>
+    (function () {
+      const DEFAULT_CENTER = [21.5049, 70.4785]; // જૂનાગઢ / ગિરનાર અભ્યારણ
+      const DEFAULT_ZOOM = 14;
+
+      const COLORS = {
+        HADBAN: "#0B3624",
+        RESCUE: "#C62828",
+        MARAAN: "#16425B",
+        OBS: "#D97706"
+      };
+
+      const LABELS = {
+        HADBAN: "હદબાણ રજિસ્ટર",
+        RESCUE: "વન્યપ્રાણી રેસ્ક્યુ",
+        MARAAN: "મારણ રજિસ્ટર",
+        OBS: "વન્યપ્રાણી અવલોકન"
+      };
+
+      const ICONS = {
+        HADBAN: "P",
+        RESCUE: "✚",
+        MARAAN: "M",
+        OBS: "◉"
+      };
+
+      const map = L.map("map", {
+        center: DEFAULT_CENTER,
+        zoom: DEFAULT_ZOOM,
+        zoomControl: false,
+        maxZoom: 22,
+        minZoom: 3
+      });
+
+      const googleHybrid = L.tileLayer("https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", {
+        maxZoom: 22,
+        maxNativeZoom: 20,
+        attribution: "Google Satellite Hybrid"
+      });
+
+      const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 22,
+        maxNativeZoom: 19,
+        attribution: "© OpenStreetMap"
+      });
+
+      let activeLayerKey = "hybrid";
+      let googleLoadedCount = 0;
+      let googleErrorCount = 0;
+      let didAutoFallback = false;
+
+      googleHybrid.on("tileload", function () {
+        googleLoadedCount++;
+      });
+      googleHybrid.on("tileerror", function () {
+        googleErrorCount++;
+        if (!didAutoFallback && googleLoadedCount === 0 && googleErrorCount >= 4 && activeLayerKey === "hybrid") {
+          didAutoFallback = true;
+          window.setRegisterLayer("osm");
+          if (window.RegisterMapBridge && window.RegisterMapBridge.onLayerFallback) {
+            window.RegisterMapBridge.onLayerFallback("osm");
+          }
+        }
+      });
+
+      googleHybrid.addTo(map);
+
+      const pinsGroup = L.layerGroup().addTo(map);
+      const myLocGroup = L.layerGroup().addTo(map);
+
+      let allPins = [];
+      let currentFilter = "ALL";
+      const markerById = {};
+
+      function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function (m) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[m];
+        });
+      }
+
+      function isValidCoord(lat, lng) {
+        return (
+          typeof lat === "number" &&
+          typeof lng === "number" &&
+          !isNaN(lat) &&
+          !isNaN(lng) &&
+          isFinite(lat) &&
+          isFinite(lng) &&
+          Math.abs(lat) <= 90 &&
+          Math.abs(lng) <= 180 &&
+          !(lat === 0 && lng === 0)
+        );
+      }
+
+      function buildPinIcon(pin) {
+        const color = COLORS[pin.registerKey] || "#0B3624";
+        const glyph = ICONS[pin.registerKey] || "•";
+        const damagedRing = (pin.registerKey === "HADBAN" && pin.isDamaged)
+          ? '<div class="pin-damaged-ring"></div>'
+          : "";
+        const strokeColor = (pin.registerKey === "HADBAN" && pin.isDamaged) ? "#DC2626" : "#FFFFFF";
+        const svg =
+          '<div class="pin-wrap" style="width:36px;height:44px;">' +
+            damagedRing +
+            '<svg width="32" height="40" viewBox="0 0 32 40" xmlns="http://www.w3.org/2000/svg">' +
+              '<path d="M16 1C7.7 1 1 7.7 1 16c0 10.6 15 23 15 23s15-12.4 15-23C31 7.7 24.3 1 16 1z" ' +
+                'fill="' + color + '" stroke="' + strokeColor + '" stroke-width="2.5"/>' +
+              '<circle cx="16" cy="15.5" r="9" fill="rgba(255,255,255,0.18)"/>' +
+              '<text x="16" y="19.5" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="800" font-family="sans-serif">' +
+                glyph +
+              '</text>' +
+            '</svg>' +
+          '</div>';
+        return L.divIcon({
+          className: "",
+          html: svg,
+          iconSize: [36, 44],
+          iconAnchor: [18, 41],
+          popupAnchor: [0, -36]
+        });
+      }
+
+      function buildPopupHtml(pin) {
+        const color = COLORS[pin.registerKey] || "#0B3624";
+        const regLabel = pin.registerLabel || LABELS[pin.registerKey] || "રજિસ્ટર";
+        const gpsStr = Number(pin.lat).toFixed(6) + ", " + Number(pin.lng).toFixed(6);
+        const safeId = esc(pin.id);
+        let html =
+          '<div>' +
+            '<div class="reg-badge" style="background:' + color + ';">' + esc(regLabel) + '</div>' +
+            '<div class="reg-title">' + esc(pin.title || "-") + '</div>';
+        if (pin.statusBadge) {
+          html += '<div class="reg-meta" style="font-weight:700;color:' + (pin.isDamaged ? "#DC2626" : "#15803D") + ';">' + esc(pin.statusBadge) + '</div>';
+        }
+        if (pin.dateTime) {
+          html += '<div class="reg-meta">📅 ' + esc(pin.dateTime) + '</div>';
+        }
+        if (pin.beat) {
+          html += '<div class="reg-meta">📍 ' + esc(pin.beat) + '</div>';
+        }
+        html +=
+            '<div class="reg-gps">' + esc(gpsStr) + '</div>' +
+            '<div class="reg-actions">' +
+              '<button class="reg-btn reg-btn-detail" onclick="window.__openRegDetail(\'' + safeId + '\')">વિગત જુઓ</button>' +
+              '<button class="reg-btn reg-btn-dir" onclick="window.__openRegDir(' + Number(pin.lat) + ',' + Number(pin.lng) + ')">Google Maps રસ્તો</button>' +
+            '</div>' +
+          '</div>';
+        return html;
+      }
+
+      window.__openRegDetail = function (id) {
+        if (window.RegisterMapBridge && window.RegisterMapBridge.onViewDetail) {
+          window.RegisterMapBridge.onViewDetail(String(id));
+        }
+      };
+
+      window.__openRegDir = function (lat, lng) {
+        if (window.RegisterMapBridge && window.RegisterMapBridge.onOpenDirections) {
+          window.RegisterMapBridge.onOpenDirections(Number(lat), Number(lng));
+        }
+      };
+
+      function getFilteredPins() {
+        return allPins.filter(function (p) {
+          if (!isValidCoord(Number(p.lat), Number(p.lng))) return false;
+          if (currentFilter === "ALL") return true;
+          return p.registerKey === currentFilter;
+        });
+      }
+
+      function renderPins(shouldFit) {
+        pinsGroup.clearLayers();
+        Object.keys(markerById).forEach(function (k) { delete markerById[k]; });
+        const list = getFilteredPins();
+        const coords = [];
+
+        list.forEach(function (p) {
+          const lat = Number(p.lat);
+          const lng = Number(p.lng);
+          if (!isValidCoord(lat, lng)) return;
+          coords.push([lat, lng]);
+          const marker = L.marker([lat, lng], { icon: buildPinIcon(p) })
+            .bindPopup(buildPopupHtml(p), { closeButton: true, autoPan: true });
+          marker.addTo(pinsGroup);
+          markerById[p.id] = marker;
+        });
+
+        if (shouldFit) {
+          fitToCoords(coords);
+        }
+      }
+
+      function fitToCoords(coords) {
+        if (!coords || coords.length === 0) {
+          map.setView(DEFAULT_CENTER, DEFAULT_ZOOM, { animate: false });
+          return;
+        }
+        if (coords.length === 1) {
+          map.setView(coords[0], 16, { animate: true });
+          return;
+        }
+        const bounds = L.latLngBounds(coords);
+        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 18, animate: true });
+      }
+
+      window.registerMapInvalidate = function () {
+        try { map.invalidateSize(true); } catch (e) {}
+      };
+
+      window.setRegisterLayer = function (key) {
+        if (key === activeLayerKey) return;
+        if (key === "osm") {
+          if (map.hasLayer(googleHybrid)) map.removeLayer(googleHybrid);
+          if (!map.hasLayer(osmLayer)) osmLayer.addTo(map);
+          activeLayerKey = "osm";
+        } else {
+          if (map.hasLayer(osmLayer)) map.removeLayer(osmLayer);
+          if (!map.hasLayer(googleHybrid)) googleHybrid.addTo(map);
+          activeLayerKey = "hybrid";
+        }
+        setTimeout(window.registerMapInvalidate, 150);
+      };
+
+      window.updateRegisterMap = function (pinsJson, filterKey, shouldFit, focusPinId) {
+        try {
+          const parsed = typeof pinsJson === "string" ? JSON.parse(pinsJson) : pinsJson;
+          allPins = Array.isArray(parsed) ? parsed : [];
+          if (filterKey) currentFilter = filterKey;
+          renderPins(!!shouldFit && !focusPinId);
+          setTimeout(window.registerMapInvalidate, 150);
+          setTimeout(window.registerMapInvalidate, 300);
+          if (focusPinId && markerById[focusPinId]) {
+            const m = markerById[focusPinId];
+            setTimeout(function () {
+              map.setView(m.getLatLng(), 17, { animate: true });
+              m.openPopup();
+            }, 220);
+          }
+        } catch (e) {}
+      };
+
+      window.setRegisterFilter = function (filterKey) {
+        currentFilter = filterKey || "ALL";
+        renderPins(true);
+        setTimeout(window.registerMapInvalidate, 150);
+      };
+
+      window.registerMapFitAll = function () {
+        const list = getFilteredPins();
+        const coords = list.map(function (p) { return [Number(p.lat), Number(p.lng)]; });
+        fitToCoords(coords);
+      };
+
+      window.registerMapZoomIn = function () {
+        map.zoomIn();
+      };
+
+      window.registerMapZoomOut = function () {
+        map.zoomOut();
+      };
+
+      window.setMyLocation = function (lat, lng) {
+        const la = Number(lat);
+        const ln = Number(lng);
+        if (!isValidCoord(la, ln)) return;
+        myLocGroup.clearLayers();
+        L.marker([la, ln], {
+          icon: L.divIcon({
+            className: "",
+            html: '<div class="my-loc-dot"></div>',
+            iconSize: [18, 18],
+            iconAnchor: [9, 9]
+          })
+        }).bindTooltip("મારું લોકેશન", { direction: "top", offset: [0, -10] }).addTo(myLocGroup);
+        map.setView([la, ln], Math.max(map.getZoom(), 16), { animate: true });
+      };
+
+      window.addEventListener("resize", function () {
+        window.registerMapInvalidate();
+      });
+
+      // Mandatory delayed invalidateSize so tiles never clip or stay grey
+      setTimeout(window.registerMapInvalidate, 150);
+      setTimeout(window.registerMapInvalidate, 300);
+      setTimeout(window.registerMapInvalidate, 650);
+
+      if (window.RegisterMapBridge && window.RegisterMapBridge.onMapReady) {
+        window.RegisterMapBridge.onMapReady();
+      }
+    })();
+  </script>
+</body>
+</html>

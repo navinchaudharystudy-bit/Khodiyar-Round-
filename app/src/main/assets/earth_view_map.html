@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Girnar 3D Earth View</title>
+  <link rel="stylesheet" href="https://gis.local/assets/leaflet/leaflet.css" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      min-height: 60vh;
+      background: #E2E8F0;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 60vh;
+      overflow: hidden;
+      background: #E2E8F0;
+    }
+
+    #tiltStage {
+      width: 100%;
+      height: 100%;
+      min-height: 60vh;
+      transform-origin: 50% 58%;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+      background: #E2E8F0;
+    }
+
+    #tiltStage.tilt-3d {
+      transform: perspective(860px) rotateX(44deg) scale(1.26);
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      min-height: 60vh;
+      background: #E2E8F0;
+    }
+
+    #horizonGlow {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 36%;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.45s ease;
+      background: linear-gradient(180deg, rgba(11, 54, 36, 0.65) 0%, rgba(16, 185, 129, 0.14) 45%, rgba(0, 0, 0, 0) 100%);
+      z-index: 500;
+    }
+
+    #horizonGlow.visible {
+      opacity: 1;
+    }
+
+    .leaflet-control-attribution { display: none !important; }
+    .leaflet-container { background: #E2E8F0; }
+
+    /* Live officer pulsing GPS marker */
+    .earth-live-wrap {
+      position: relative;
+      width: 56px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .earth-live-cone {
+      position: absolute;
+      top: 2px;
+      left: 50%;
+      width: 0;
+      height: 0;
+      margin-left: -13px;
+      border-left: 13px solid transparent;
+      border-right: 13px solid transparent;
+      border-bottom: 26px solid rgba(56, 189, 248, 0.52);
+      transform-origin: 13px 26px;
+      transition: transform 0.16s linear;
+    }
+
+    .earth-live-pulse {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(59, 130, 246, 0.30);
+      animation: earthPulse 2s ease-out infinite;
+    }
+
+    .earth-live-dot {
+      position: relative;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #2563EB;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 0 10px rgba(37, 99, 235, 0.9);
+      z-index: 2;
+    }
+
+    @keyframes earthPulse {
+      0% { transform: scale(0.55); opacity: 0.95; }
+      100% { transform: scale(1.7); opacity: 0; }
+    }
+
+    /* Custom Waypoint Pins */
+    .earth-pin {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transform: translate(-50%, -88%);
+      cursor: pointer;
+    }
+
+    .earth-pin-bubble {
+      width: 34px;
+      height: 34px;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      background: var(--pin-color, #0B3624);
+      border: 2.2px solid #FFFFFF;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .earth-pin-emoji {
+      transform: rotate(45deg);
+      font-size: 15px;
+      line-height: 1;
+    }
+
+    .earth-pin-tag {
+      margin-top: 3px;
+      background: rgba(11, 54, 36, 0.88);
+      color: #FFFFFF;
+      border: 1px solid rgba(212, 175, 55, 0.72);
+      border-radius: 6px;
+      padding: 1px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    }
+
+    .earth-ruler-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #FACC15;
+      border: 2.2px solid #0B3624;
+      box-shadow: 0 1px 5px rgba(0, 0, 0, 0.7);
+    }
+
+    .earth-track-badge {
+      padding: 2px 7px;
+      border-radius: 10px;
+      font-size: 10px;
+      font-weight: 800;
+      color: #FFFFFF;
+      border: 1.5px solid #FFFFFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="viewport">
+    <div id="tiltStage">
+      <div id="map"></div>
+    </div>
+    <div id="horizonGlow"></div>
+  </div>
+
+  <script src="https://gis.local/assets/leaflet/leaflet.js"></script>
+  <script src="https://gis.local/assets/leaflet/turf.min.js"></script>
+  <script>
+    (function () {
+      const DEFAULT_LAT = 21.5222;
+      const DEFAULT_LNG = 70.5280;
+      const DEFAULT_ZOOM = 13;
+
+      const map = L.map('map', {
+        center: [DEFAULT_LAT, DEFAULT_LNG],
+        zoom: DEFAULT_ZOOM,
+        zoomControl: false,
+        attributionControl: false,
+        maxZoom: 19,
+        minZoom: 4,
+        preferCanvas: true
+      });
+
+      const tiltStage = document.getElementById('tiltStage');
+      const horizonGlow = document.getElementById('horizonGlow');
+
+      let isTilt3D = false;
+      let currentBearing = 0;
+
+      function applyStageTransform() {
+        if (isTilt3D) {
+          tiltStage.style.transform = `perspective(860px) rotateX(44deg) rotateZ(${currentBearing}deg) scale(1.26)`;
+          horizonGlow.classList.add('visible');
+        } else {
+          tiltStage.style.transform = currentBearing !== 0
+            ? `rotate(${currentBearing}deg) scale(1.18)`
+            : 'none';
+          horizonGlow.classList.remove('visible');
+        }
+        setTimeout(() => map.invalidateSize(), 220);
+      }
+
+      // Free, reliable tile layers (zero API key required, no crossOrigin block in WebView)
+      const googleSatelliteHybrid = L.tileLayer(
+        'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+        { maxZoom: 20, maxNativeZoom: 20 }
+      );
+      const esriSatellite = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 19, maxNativeZoom: 19 }
+      );
+      const esriLabels = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 19, maxNativeZoom: 19 }
+      );
+      const googleTerrain = L.tileLayer(
+        'https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}',
+        { maxZoom: 20, maxNativeZoom: 20 }
+      );
+      const osmRoads = L.tileLayer(
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        { maxZoom: 20, maxNativeZoom: 19 }
+      );
+
+      // Automatic fallback from Google Satellite Hybrid -> Esri World Imagery if blocked/failing
+      let googleLoadedAny = false;
+      let googleErrorCount = 0;
+      let activeLayerKey = 'satellite';
+      googleSatelliteHybrid.on('tileload', function () {
+        googleLoadedAny = true;
+      });
+      googleSatelliteHybrid.on('tileerror', function () {
+        googleErrorCount += 1;
+        if (!googleLoadedAny && googleErrorCount >= 4 && activeLayerKey === 'satellite') {
+          map.removeLayer(activeLayerGroup);
+          activeLayerGroup = L.layerGroup([esriSatellite, esriLabels]).addTo(map);
+          map.invalidateSize();
+        }
+      });
+
+      let activeLayerGroup = L.layerGroup([googleSatelliteHybrid]).addTo(map);
+
+      window.setEarthLayer = function (key) {
+        activeLayerKey = key || 'satellite';
+        map.removeLayer(activeLayerGroup);
+        if (key === 'terrain') {
+          activeLayerGroup = L.layerGroup([googleTerrain]).addTo(map);
+        } else if (key === 'hybrid') {
+          activeLayerGroup = L.layerGroup([esriSatellite, esriLabels]).addTo(map);
+        } else if (key === 'roads') {
+          activeLayerGroup = L.layerGroup([osmRoads]).addTo(map);
+        } else {
+          googleErrorCount = 0;
+          activeLayerGroup = L.layerGroup([googleSatelliteHybrid]).addTo(map);
+        }
+        setTimeout(function () { map.invalidateSize(); }, 100);
+      };
+
+      window.setEarthTilt3D = function (enabled) {
+        isTilt3D = !!enabled;
+        applyStageTransform();
+      };
+
+      window.setEarthBearing = function (deg) {
+        currentBearing = Number(deg) || 0;
+        applyStageTransform();
+      };
+
+      window.resetEarthNorth = function () {
+        currentBearing = 0;
+        applyStageTransform();
+      };
+
+      window.earthZoomIn = function () { map.zoomIn(); };
+      window.earthZoomOut = function () { map.zoomOut(); };
+      window.earthInvalidate = function () { map.invalidateSize(); };
+      window.earthFlyTo = function (lat, lng, zoom) {
+        map.flyTo([lat, lng], zoom || 16, { duration: 1.05 });
+      };
+
+      // Live Officer GPS Marker
+      let liveMarker = null;
+      let liveAccuracyCircle = null;
+      let lastHeading = 0;
+
+      window.updateEarthLiveLocation = function (lat, lng, acc, heading) {
+        lastHeading = Number(heading) || 0;
+        const iconHtml = `
+          <div class="earth-live-wrap">
+            <div class="earth-live-cone" style="transform: rotate(${lastHeading}deg);"></div>
+            <div class="earth-live-pulse"></div>
+            <div class="earth-live-dot"></div>
+          </div>`;
+        const icon = L.divIcon({
+          html: iconHtml,
+          className: '',
+          iconSize: [56, 56],
+          iconAnchor: [28, 28]
+        });
+        if (!liveMarker) {
+          liveMarker = L.marker([lat, lng], { icon: icon, zIndexOffset: 1000 }).addTo(map);
+          liveMarker.on('click', function () {
+            if (window.EarthBridge && window.EarthBridge.onLiveLocationClick) {
+              window.EarthBridge.onLiveLocationClick(lat, lng);
+            }
+          });
+        } else {
+          liveMarker.setLatLng([lat, lng]);
+          liveMarker.setIcon(icon);
+        }
+        if (acc && acc > 0 && acc < 2000) {
+          if (!liveAccuracyCircle) {
+            liveAccuracyCircle = L.circle([lat, lng], {
+              radius: acc,
+              color: '#38BDF8',
+              weight: 1.2,
+              fillColor: '#3B82F6',
+              fillOpacity: 0.14,
+              interactive: false
+            }).addTo(map);
+          } else {
+            liveAccuracyCircle.setLatLng([lat, lng]);
+            liveAccuracyCircle.setRadius(acc);
+          }
+        }
+      };
+
+      // Custom Pins Layer
+      const pinsLayer = L.layerGroup().addTo(map);
+
+      function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, function (m) {
+          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m];
+        });
+      }
+
+      window.setEarthPins = function (jsonStr) {
+        pinsLayer.clearLayers();
+        let list = [];
+        try { list = JSON.parse(jsonStr || '[]'); } catch (_) { return; }
+        list.forEach(function (pin) {
+          const html = `
+            <div class="earth-pin" style="--pin-color:${escapeHtml(pin.color || '#0B3624')};">
+              <div class="earth-pin-bubble"><span class="earth-pin-emoji">${pin.emoji || '📍'}</span></div>
+              <div class="earth-pin-tag">${escapeHtml(pin.title || 'Pin')}</div>
+            </div>`;
+          const marker = L.marker([pin.lat, pin.lng], {
+            icon: L.divIcon({
+              html: html,
+              className: '',
+              iconSize: [0, 0],
+              iconAnchor: [0, 0]
+            })
+          });
+          marker.on('click', function () {
+            if (window.EarthBridge && window.EarthBridge.onPinClick) {
+              window.EarthBridge.onPinClick(String(pin.id || ''));
+            }
+          });
+          pinsLayer.addLayer(marker);
+        });
+      };
+
+      // Live Active Patrol Track (Glowing Cyan Polyline)
+      const activeTrackLayer = L.layerGroup().addTo(map);
+      window.setEarthActiveTrack = function (jsonStr) {
+        activeTrackLayer.clearLayers();
+        let pts = [];
+        try { pts = JSON.parse(jsonStr || '[]'); } catch (_) { return; }
+        if (!pts.length) return;
+        const latlngs = pts.map(p => [p.lat, p.lng]);
+        if (latlngs.length >= 2) {
+          L.polyline(latlngs, {
+            color: '#06B6D4',
+            weight: 10,
+            opacity: 0.34,
+            lineCap: 'round',
+            lineJoin: 'round'
+          }).addTo(activeTrackLayer);
+          L.polyline(latlngs, {
+            color: '#22D3EE',
+            weight: 4.5,
+            opacity: 0.96,
+            lineCap: 'round',
+            lineJoin: 'round'
+          }).addTo(activeTrackLayer);
+          L.polyline(latlngs, {
+            color: '#FFFFFF',
+            weight: 1.5,
+            opacity: 0.92,
+            dashArray: '6,8'
+          }).addTo(activeTrackLayer);
+        }
+        const start = latlngs[0];
+        L.marker(start, {
+          icon: L.divIcon({
+            html: '<div class="earth-track-badge" style="background:#16A34A;">START</div>',
+            className: '',
+            iconSize: [0, 0],
+            iconAnchor: [20, 12]
+          })
+        }).addTo(activeTrackLayer);
+      };
+
+      // Overlay Saved Track
+      const savedTrackLayer = L.layerGroup().addTo(map);
+      window.setEarthSavedTrack = function (jsonStr, fitBounds) {
+        savedTrackLayer.clearLayers();
+        if (!jsonStr) return;
+        let pts = [];
+        try { pts = JSON.parse(jsonStr || '[]'); } catch (_) { return; }
+        if (!pts.length) return;
+        const latlngs = pts.map(p => [p.lat, p.lng]);
+        if (latlngs.length >= 2) {
+          L.polyline(latlngs, {
+            color: '#000000',
+            weight: 7,
+            opacity: 0.35
+          }).addTo(savedTrackLayer);
+          const line = L.polyline(latlngs, {
+            color: '#FACC15',
+            weight: 4,
+            opacity: 0.96
+          }).addTo(savedTrackLayer);
+          if (fitBounds) {
+            try { map.fitBounds(line.getBounds(), { padding: [54, 54], maxZoom: 17 }); } catch (_) {}
+          }
+        } else if (fitBounds) {
+          map.flyTo(latlngs[0], 16, { duration: 0.9 });
+        }
+        L.marker(latlngs[0], {
+          icon: L.divIcon({
+            html: '<div class="earth-track-badge" style="background:#0B3624;">START</div>',
+            className: '',
+            iconSize: [0, 0],
+            iconAnchor: [20, 12]
+          })
+        }).addTo(savedTrackLayer);
+        if (latlngs.length >= 2) {
+          L.marker(latlngs[latlngs.length - 1], {
+            icon: L.divIcon({
+              html: '<div class="earth-track-badge" style="background:#DC2626;">END</div>',
+              className: '',
+              iconSize: [0, 0],
+              iconAnchor: [16, 12]
+            })
+          }).addTo(savedTrackLayer);
+        }
+      };
+
+      // Imported KML / GeoJSON Overlay Layer
+      const geoOverlayLayer = L.layerGroup().addTo(map);
+      window.setEarthGeoOverlays = function (jsonStr, shouldFit) {
+        geoOverlayLayer.clearLayers();
+        let layers = [];
+        try { layers = JSON.parse(jsonStr || '[]'); } catch (_) { return; }
+        let allBounds = null;
+        layers.forEach(function (ov) {
+          if (!ov.visible) return;
+          const color = ov.color || '#D4AF37';
+          (ov.polygons || []).forEach(function (ring) {
+            if (ring.length < 3) return;
+            const latlngs = ring.map(p => [p.lat, p.lng]);
+            const poly = L.polygon(latlngs, {
+              color: color,
+              weight: 2.8,
+              fillColor: color,
+              fillOpacity: 0.14
+            }).addTo(geoOverlayLayer);
+            if (ov.name) {
+              poly.bindTooltip(escapeHtml(ov.name), { sticky: true });
+            }
+            allBounds = allBounds ? allBounds.extend(poly.getBounds()) : poly.getBounds();
+          });
+          (ov.lines || []).forEach(function (linePts) {
+            if (linePts.length < 2) return;
+            const latlngs = linePts.map(p => [p.lat, p.lng]);
+            const line = L.polyline(latlngs, {
+              color: color,
+              weight: 3.0,
+              dashArray: '8,5'
+            }).addTo(geoOverlayLayer);
+            allBounds = allBounds ? allBounds.extend(line.getBounds()) : line.getBounds();
+          });
+        });
+        if (shouldFit && allBounds && allBounds.isValid()) {
+          try { map.fitBounds(allBounds, { padding: [46, 46], maxZoom: 16 }); } catch (_) {}
+        }
+      };
+
+      // Interactive Distance & Area Ruler Tool
+      const rulerLayer = L.layerGroup().addTo(map);
+      let rulerEnabled = false;
+      let rulerPolygonMode = false;
+      let rulerPoints = [];
+      let dropPinMode = false;
+
+      function haversineMeters(a, b) {
+        const R = 6371000;
+        const dLat = (b[0] - a[0]) * Math.PI / 180;
+        const dLon = (b[1] - a[1]) * Math.PI / 180;
+        const x = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(a[0] * Math.PI / 180) * Math.cos(b[0] * Math.PI / 180) *
+          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+      }
+
+      function redrawRuler() {
+        rulerLayer.clearLayers();
+        let totalDist = 0;
+        let areaSqM = 0;
+        for (let i = 1; i < rulerPoints.length; i++) {
+          totalDist += haversineMeters(rulerPoints[i - 1], rulerPoints[i]);
+        }
+        if (rulerPolygonMode && rulerPoints.length >= 3) {
+          totalDist += haversineMeters(rulerPoints[rulerPoints.length - 1], rulerPoints[0]);
+          const poly = L.polygon(rulerPoints, {
+            color: '#FACC15',
+            weight: 3,
+            fillColor: '#FACC15',
+            fillOpacity: 0.22
+          }).addTo(rulerLayer);
+          try {
+            if (window.turf) {
+              const coords = rulerPoints.map(p => [p[1], p[0]]);
+              coords.push([rulerPoints[0][1], rulerPoints[0][0]]);
+              areaSqM = turf.area(turf.polygon([coords]));
+            }
+          } catch (_) { areaSqM = 0; }
+        } else if (rulerPoints.length >= 2) {
+          L.polyline(rulerPoints, {
+            color: '#FACC15',
+            weight: 3.5,
+            dashArray: '8,6'
+          }).addTo(rulerLayer);
+        }
+        rulerPoints.forEach(function (pt) {
+          L.marker(pt, {
+            icon: L.divIcon({
+              html: '<div class="earth-ruler-dot"></div>',
+              className: '',
+              iconSize: [12, 12],
+              iconAnchor: [6, 6]
+            })
+          }).addTo(rulerLayer);
+        });
+        if (window.EarthBridge && window.EarthBridge.onRulerUpdated) {
+          window.EarthBridge.onRulerUpdated(totalDist, areaSqM, rulerPoints.length, rulerPolygonMode);
+        }
+      }
+
+      window.setEarthRulerMode = function (enabled) {
+        rulerEnabled = !!enabled;
+        if (!rulerEnabled) {
+          rulerPoints = [];
+          rulerPolygonMode = false;
+          redrawRuler();
+        }
+      };
+
+      window.setEarthRulerPolygon = function (isPolygon) {
+        rulerPolygonMode = !!isPolygon;
+        redrawRuler();
+      };
+
+      window.undoEarthRulerPoint = function () {
+        if (rulerPoints.length > 0) {
+          rulerPoints.pop();
+          redrawRuler();
+        }
+      };
+
+      window.clearEarthRuler = function () {
+        rulerPoints = [];
+        redrawRuler();
+      };
+
+      window.setEarthDropPinMode = function (enabled) {
+        dropPinMode = !!enabled;
+      };
+
+      // Map tap / long-press handlers
+      map.on('click', function (e) {
+        const lat = e.latlng.lat;
+        const lng = e.latlng.lng;
+        if (rulerEnabled) {
+          rulerPoints.push([lat, lng]);
+          redrawRuler();
+          return;
+        }
+        if (dropPinMode) {
+          dropPinMode = false;
+          if (window.EarthBridge && window.EarthBridge.onDropPinPick) {
+            window.EarthBridge.onDropPinPick(lat, lng);
+          }
+        }
+      });
+
+      map.on('contextmenu', function (e) {
+        if (window.EarthBridge && window.EarthBridge.onMapLongPress) {
+          window.EarthBridge.onMapLongPress(e.latlng.lat, e.latlng.lng);
+        }
+      });
+
+      // Geo-Tracker Advanced Track, Directional Arrows, Flags & Marker Connections
+      const geoTrackLayer = L.layerGroup().addTo(map);
+      const geoMarkersLayer = L.layerGroup().addTo(map);
+
+      function speedColor(kmh) {
+        if (kmh < 2) return '#38BDF8';
+        if (kmh < 5) return '#22C55E';
+        if (kmh < 12) return '#FACC15';
+        if (kmh < 25) return '#F97316';
+        return '#EF4444';
+      }
+
+      function elevColor(alt, minA, maxA) {
+        if (maxA <= minA + 1) return '#D4AF37';
+        const t = Math.max(0, Math.min(1, (alt - minA) / (maxA - minA)));
+        if (t < 0.33) return '#14B8A6';
+        if (t < 0.66) return '#FACC15';
+        return '#EF4444';
+      }
+
+      function bearingDeg(a, b) {
+        const f1 = a.lat * Math.PI / 180;
+        const f2 = b.lat * Math.PI / 180;
+        const dl = (b.lng - a.lng) * Math.PI / 180;
+        const y = Math.sin(dl) * Math.cos(f2);
+        const x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+        return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+      }
+
+      window.setGpsTrackerOverlay = function (jsonStr) {
+        geoTrackLayer.clearLayers();
+        let cfg = null;
+        try { cfg = JSON.parse(jsonStr || '{}'); } catch (_) { return; }
+        const pts = cfg.points || [];
+        const colorMode = String(cfg.colorMode || 'SOLID').toUpperCase();
+        const showArrows = !!cfg.showArrows;
+        const showEndpoints = cfg.showEndpoints !== false;
+        const fitBounds = !!cfg.fitBounds;
+        const isGuide = !!cfg.isGuide;
+        if (!pts.length) return;
+
+        let minA = Infinity, maxA = -Infinity;
+        pts.forEach(function (p) {
+          if (typeof p.alt === 'number' && p.alt > 0) {
+            if (p.alt < minA) minA = p.alt;
+            if (p.alt > maxA) maxA = p.alt;
+          }
+        });
+        if (!isFinite(minA)) { minA = 0; maxA = 0; }
+
+        const latlngs = pts.map(p => [p.lat, p.lng]);
+        if (latlngs.length >= 2) {
+          // Soft outer glow for high visibility on satellite & dark maps
+          L.polyline(latlngs, {
+            color: '#0B3624',
+            weight: isGuide ? 11 : 8,
+            opacity: 0.48,
+            lineCap: 'round',
+            lineJoin: 'round'
+          }).addTo(geoTrackLayer);
+
+          if (colorMode === 'SOLID') {
+            L.polyline(latlngs, {
+              color: isGuide ? '#10B981' : '#38BDF8',
+              weight: isGuide ? 5.5 : 4.5,
+              opacity: 0.96,
+              dashArray: isGuide ? '10,6' : null,
+              lineCap: 'round',
+              lineJoin: 'round'
+            }).addTo(geoTrackLayer);
+          } else {
+            for (let i = 1; i < pts.length; i++) {
+              const p0 = pts[i - 1], p1 = pts[i];
+              const col = colorMode === 'SPEED'
+                ? speedColor(Number(p1.speed || 0))
+                : elevColor(Number(p1.alt || 0), minA, maxA);
+              L.polyline([[p0.lat, p0.lng], [p1.lat, p1.lng]], {
+                color: col,
+                weight: 4.8,
+                opacity: 0.96,
+                lineCap: 'round'
+              }).addTo(geoTrackLayer);
+            }
+          }
+
+          if (showArrows) {
+            const step = Math.max(1, Math.floor(pts.length / 18));
+            for (let i = step; i < pts.length; i += step) {
+              const prev = pts[i - 1], cur = pts[i];
+              const dist = haversineMeters([prev.lat, prev.lng], [cur.lat, cur.lng]);
+              if (dist < 4) continue;
+              const ang = bearingDeg(prev, cur);
+              const arrowHtml = `<div style="transform:rotate(${ang}deg);color:#FFFFFF;font-size:13px;font-weight:900;text-shadow:0 0 4px #0B3624,0 0 4px #000000;line-height:1;">▲</div>`;
+              L.marker([cur.lat, cur.lng], {
+                interactive: false,
+                icon: L.divIcon({ html: arrowHtml, className: '', iconSize: [14, 14], iconAnchor: [7, 7] })
+              }).addTo(geoTrackLayer);
+            }
+          }
+        }
+
+        if (showEndpoints) {
+          const startFlag = `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#16A34A;border:2px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.6);font-size:14px;">🏁</div>`;
+          L.marker(latlngs[0], {
+            icon: L.divIcon({ html: startFlag, className: '', iconSize: [28, 28], iconAnchor: [14, 14] }),
+            zIndexOffset: 700
+          }).addTo(geoTrackLayer);
+
+          if (latlngs.length >= 2) {
+            const endFlag = `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#DC2626;border:2px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.6);font-size:14px;">🚩</div>`;
+            L.marker(latlngs[latlngs.length - 1], {
+              icon: L.divIcon({ html: endFlag, className: '', iconSize: [28, 28], iconAnchor: [14, 14] }),
+              zIndexOffset: 700
+            }).addTo(geoTrackLayer);
+          }
+        }
+
+        if (fitBounds && latlngs.length >= 2) {
+          try { map.fitBounds(L.latLngBounds(latlngs), { padding: [56, 76], maxZoom: 17 }); } catch (_) {}
+        } else if (fitBounds && latlngs.length === 1) {
+          map.flyTo(latlngs[0], 16, { duration: 0.85 });
+        }
+      };
+
+      window.setGpsMarkersAndConnections = function (jsonStr) {
+        geoMarkersLayer.clearLayers();
+        let cfg = null;
+        try { cfg = JSON.parse(jsonStr || '{}'); } catch (_) { return; }
+        const list = cfg.markers || [];
+        const showMarkers = cfg.showMarkers !== false;
+        const showConnections = !!cfg.showConnections;
+        if (!showMarkers || !list.length) return;
+
+        if (showConnections && list.length >= 2) {
+          const lineCoords = list.map(m => [m.lat, m.lng]);
+          L.polyline(lineCoords, {
+            color: '#EBD17E',
+            weight: 2.5,
+            dashArray: '6,6',
+            opacity: 0.9
+          }).addTo(geoMarkersLayer);
+        }
+
+        list.forEach(function (m) {
+          const ring = m.visited ? '#22C55E' : '#D4AF37';
+          const bg = m.visited ? '#0B3624' : '#1E2421';
+          const html = `
+            <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);cursor:pointer;">
+              <div style="width:30px;height:30px;border-radius:50%;background:${bg};border:2.5px solid ${ring};box-shadow:0 2px 8px rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;font-size:14px;">${m.emoji || '📍'}</div>
+              <div style="margin-top:2px;background:rgba(11,54,36,0.92);color:#FFFFFF;border:1px solid ${ring};border-radius:5px;padding:1px 5px;font-size:9.5px;font-weight:700;white-space:nowrap;max-width:96px;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(m.name || 'Marker')}</div>
+            </div>`;
+          const marker = L.marker([m.lat, m.lng], {
+            icon: L.divIcon({ html: html, className: '', iconSize: [0, 0], iconAnchor: [0, 0] }),
+            zIndexOffset: 600
+          });
+          marker.on('click', function () {
+            if (window.EarthBridge && window.EarthBridge.onPinClick) {
+              window.EarthBridge.onPinClick(String(m.id || ''));
+            }
+          });
+          geoMarkersLayer.addLayer(marker);
+        });
+      };
+
+      function emitScaleBar() {
+        try {
+          const size = map.getSize();
+          if (!size || size.x < 100 || size.y < 100) return;
+          const y = size.y / 2;
+          const p1 = map.containerPointToLatLng([size.x / 2 - 42, y]);
+          const p2 = map.containerPointToLatLng([size.x / 2 + 42, y]);
+          const dist = map.distance(p1, p2);
+          let label = '';
+          if (dist >= 1000) {
+            label = (dist / 1000).toFixed(dist >= 10000 ? 0 : 1) + ' km';
+          } else {
+            label = Math.max(10, Math.round(dist / 10) * 10) + ' m';
+          }
+          if (window.EarthBridge && window.EarthBridge.onScaleChanged) {
+            window.EarthBridge.onScaleChanged(label);
+          }
+        } catch (_) {}
+      }
+      map.on('zoomend moveend resize', emitScaleBar);
+
+      // Notify Android bridge and call invalidateSize() after 300ms so tiles always fill the viewport
+      if (window.ResizeObserver) {
+        const ro = new ResizeObserver(function () {
+          map.invalidateSize();
+          emitScaleBar();
+        });
+        ro.observe(document.getElementById('viewport'));
+      }
+      window.addEventListener('resize', function () { map.invalidateSize(); emitScaleBar(); });
+      window.addEventListener('load', function () {
+        setTimeout(function () { map.invalidateSize(); emitScaleBar(); }, 300);
+      });
+
+      setTimeout(function () {
+        map.invalidateSize();
+        emitScaleBar();
+        if (window.EarthBridge && window.EarthBridge.onMapReady) {
+          window.EarthBridge.onMapReady();
+        }
+      }, 300);
+    })();
+  </script>
+</body>
+</html>

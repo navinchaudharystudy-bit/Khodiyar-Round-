@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Girnar Forest Smart GIS</title>
+  <link rel="stylesheet" href="https://gis.local/assets/leaflet/leaflet.css" />
+  <style>
+    html, body, #map {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #14452F;
+      font-family: sans-serif;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #map {
+      transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-origin: center 62%;
+    }
+
+    #map.gis-3d-active {
+      transform: perspective(1050px) rotateX(28deg) scale(1.22);
+    }
+
+    .leaflet-container {
+      background: transparent;
+      font-family: sans-serif;
+    }
+
+    .beat-label-badge {
+      background: rgba(20, 69, 47, 0.88);
+      color: #FACC15;
+      border: 1.5px solid #FACC15;
+      border-radius: 10px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.50);
+      text-align: center;
+      pointer-events: none;
+    }
+
+    /* Google Earth-style beat label badge */
+
+    /* Google Earth-style Pillar Placemark (e.g. 278, 279, ..., 296) */
+    .gis-pillar-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transform: translate(-50%, -62%);
+      cursor: pointer;
+    }
+
+    .gis-pillar-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2.2px solid #FFFFFF;
+      box-shadow: 0 1px 5px rgba(0, 0, 0, 0.75);
+      box-sizing: border-box;
+    }
+
+    .gis-pillar-label {
+      margin-top: 2px;
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+      text-shadow:
+        -1px -1px 2px #000000,
+         1px -1px 2px #000000,
+        -1px  1px 2px #000000,
+         1px  1px 2px #000000,
+         0px  1px 4px #000000;
+    }
+
+    .gis-custom-pm-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transform: translate(-50%, -65%);
+      cursor: pointer;
+    }
+
+    .gis-custom-pm-badge {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+      font-size: 12px;
+      line-height: 1;
+    }
+
+    .gis-custom-pm-label {
+      margin-top: 2px;
+      background: rgba(11, 54, 36, 0.86);
+      color: #FFFFFF;
+      border: 1px solid rgba(212, 175, 55, 0.65);
+      border-radius: 6px;
+      padding: 1px 5px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    }
+
+    .gis-pin-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
+      border: 2.5px solid #14452F;
+      cursor: pointer;
+    }
+
+    .gis-pin-wrap.alert {
+      animation: gisPulse 1.4s infinite;
+      border-color: #EF4444;
+    }
+
+    .gis-pin-inner {
+      font-size: 15px;
+      line-height: 1;
+    }
+
+    /* Live Officer GPS Dot + Compass Heading Cone */
+    .gis-live-wrap {
+      position: relative;
+      width: 56px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .gis-heading-cone {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: 0;
+      height: 0;
+      margin-left: -14px;
+      border-left: 14px solid transparent;
+      border-right: 14px solid transparent;
+      border-bottom: 28px solid rgba(56, 189, 248, 0.48);
+      transform-origin: 14px 28px;
+      filter: drop-shadow(0 0 2px rgba(2, 132, 199, 0.6));
+      transition: transform 0.14s linear;
+    }
+
+    .gis-live-dot {
+      position: relative;
+      z-index: 2;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #2563EB;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.30), 0 2px 6px rgba(0, 0, 0, 0.45);
+      animation: gisGpsPulse 2.1s infinite;
+    }
+
+    @keyframes gisGpsPulse {
+      0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.55), 0 2px 6px rgba(0, 0, 0, 0.45); }
+      70% { box-shadow: 0 0 0 14px rgba(59, 130, 246, 0), 0 2px 6px rgba(0, 0, 0, 0.45); }
+      100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0), 0 2px 6px rgba(0, 0, 0, 0.45); }
+    }
+
+    .gis-measure-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #FACC15;
+      border: 2.5px solid #14452F;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+    }
+
+    .gis-distance-badge {
+      background: rgba(20, 69, 47, 0.94);
+      color: #FACC15;
+      border: 1.5px solid #FACC15;
+      border-radius: 10px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+    }
+
+    .gis-replay-cursor {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #FACC15;
+      border: 3px solid #14452F;
+      box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.35), 0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+
+    .gis-stay-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #F59E0B;
+      border: 2.5px solid #FFFFFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+
+    .gis-endpoint-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2.5px solid #FFFFFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42);
+    }
+
+    @keyframes gisPulse {
+      0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65), 0 2px 6px rgba(0, 0, 0, 0.35); }
+      70% { box-shadow: 0 0 0 12px rgba(239, 68, 68, 0), 0 2px 6px rgba(0, 0, 0, 0.35); }
+      100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0), 0 2px 6px rgba(0, 0, 0, 0.35); }
+    }
+
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      background: rgba(255, 255, 255, 0.72) !important;
+      padding: 1px 4px !important;
+      border-radius: 4px 0 0 0;
+    }
+
+    .offline-scale .leaflet-control-scale-line {
+      background: rgba(20, 69, 47, 0.78);
+      color: #FFFFFF;
+      border-color: #FACC15;
+      font-size: 10px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div id="map" class="offline-scale"></div>
+  <script src="https://gis.local/assets/leaflet/leaflet.js"></script>
+  <script src="https://gis.local/assets/leaflet/turf.min.js"></script>
+  <script>
+    (function () {
+      var DEFAULT_LAT = 21.5222;
+      var DEFAULT_LNG = 70.5176;
+      var DEFAULT_ZOOM = 13;
+
+      var map = L.map('map', {
+        center: [DEFAULT_LAT, DEFAULT_LNG],
+        zoom: DEFAULT_ZOOM,
+        maxZoom: 22,
+        minZoom: 6,
+        zoomControl: false,
+        attributionControl: true
+      });
+
+      L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(map);
+
+      var tileLayers = {
+        hybrid: L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+          maxZoom: 22,
+          maxNativeZoom: 20,
+          attribution: 'Google Hybrid'
+        }),
+        terrain: L.tileLayer('https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}', {
+          maxZoom: 22,
+          maxNativeZoom: 20,
+          attribution: 'Google Terrain'
+        }),
+        osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 22,
+          maxNativeZoom: 19,
+          attribution: '© OSM'
+        })
+      };
+
+      var currentLayerKey = 'hybrid';
+      tileLayers.hybrid.addTo(map);
+
+      var beatGroup = L.layerGroup().addTo(map);
+      var customGisGroup = L.layerGroup().addTo(map);
+      var savedTrackGroup = L.layerGroup().addTo(map);
+      var activeTrackGroup = L.layerGroup().addTo(map);
+      var returnLineGroup = L.layerGroup().addTo(map);
+      var markerGroup = L.layerGroup().addTo(map);
+      var pillarGroup = L.layerGroup().addTo(map);
+      var measureGroup = L.layerGroup().addTo(map);
+      var livePosGroup = L.layerGroup().addTo(map);
+      var replayGroup = L.layerGroup().addTo(map);
+
+      var replayCursorMarker = null;
+      var replayPlayedLine = null;
+      var replayPointsCache = [];
+      var hasAutoFittedReplay = false;
+      var liveHeadingDeg = 0;
+      var measureActive = false;
+      var measurePoints = [];
+
+      function escapeHtml(str) {
+        if (!str) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function computePolygonCenter(coords) {
+        if (!coords || coords.length === 0) return null;
+        var sumLat = 0;
+        var sumLng = 0;
+        for (var i = 0; i < coords.length; i++) {
+          sumLat += coords[i][0];
+          sumLng += coords[i][1];
+        }
+        return [sumLat / coords.length, sumLng / coords.length];
+      }
+
+      function haversineMeters(a, b) {
+        var R = 6371000.0;
+        var toRad = Math.PI / 180.0;
+        var dLat = (b[0] - a[0]) * toRad;
+        var dLng = (b[1] - a[1]) * toRad;
+        var sinDLat = Math.sin(dLat / 2);
+        var sinDLng = Math.sin(dLng / 2);
+        var h = sinDLat * sinDLat +
+          Math.cos(a[0] * toRad) * Math.cos(b[0] * toRad) * sinDLng * sinDLng;
+        return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+      }
+
+      function formatDist(meters) {
+        if (meters < 1000) return Math.round(meters) + ' m';
+        return (meters / 1000).toFixed(2) + ' km';
+      }
+
+      function computeSphericalAreaSqMeters(pts) {
+        if (!pts || pts.length < 3) return 0;
+        var R = 6378137.0;
+        var toRad = Math.PI / 180.0;
+        var total = 0;
+        var n = pts.length;
+        for (var i = 0; i < n; i++) {
+          var p1 = pts[i];
+          var p2 = pts[(i + 1) % n];
+          var lon1 = p1[1] * toRad;
+          var lat1 = p1[0] * toRad;
+          var lon2 = p2[1] * toRad;
+          var lat2 = p2[0] * toRad;
+          total += (lon2 - lon1) * (2 + Math.sin(lat1) + Math.sin(lat2));
+        }
+        return Math.abs(total * R * R / 2.0);
+      }
+
+      function formatAreaBadge(areaSqm) {
+        if (areaSqm <= 0) return '';
+        if (areaSqm >= 10000) {
+          return ' • ' + (areaSqm / 10000).toFixed(2) + ' ha';
+        }
+        return ' • ' + Math.round(areaSqm) + ' sq.m';
+      }
+
+      function pinSymbol(kind, isAlert) {
+        if (isAlert) return '⚠️';
+        if (kind === 'WATER') return '💧';
+        if (kind === 'NAKA') return '🚧';
+        if (kind === 'WILDLIFE') return '🦁';
+        if (kind === 'SOS') return '🆘';
+        if (kind === 'FLORA') return '🌿';
+        if (kind === 'OBS') return '📷';
+        return '📍';
+      }
+
+      function customIconGlyph(hint) {
+        if (hint === 'water') return '💧';
+        if (hint === 'fire') return '🔥';
+        if (hint === 'animal') return '🦁';
+        if (hint === 'tree') return '🌳';
+        if (hint === 'camp') return '🏕️';
+        if (hint === 'flag') return '🚩';
+        return '📍';
+      }
+
+      function renderMeasureOverlay() {
+        measureGroup.clearLayers();
+        var total = 0;
+        var areaSqm = 0;
+        for (var i = 0; i < measurePoints.length; i++) {
+          L.marker(measurePoints[i], {
+            interactive: false,
+            icon: L.divIcon({
+              className: '',
+              html: '<div class="gis-measure-dot"></div>',
+              iconSize: [12, 12],
+              iconAnchor: [6, 6]
+            })
+          }).addTo(measureGroup);
+
+          if (i > 0) {
+            total += haversineMeters(measurePoints[i - 1], measurePoints[i]);
+          }
+        }
+        if (measurePoints.length >= 3) {
+          areaSqm = computeSphericalAreaSqMeters(measurePoints);
+          L.polygon(measurePoints, {
+            color: '#D4AF37',
+            weight: 2.2,
+            dashArray: '6, 5',
+            fillColor: '#FACC15',
+            fillOpacity: 0.18,
+            interactive: false
+          }).addTo(measureGroup);
+        }
+        if (measurePoints.length >= 2) {
+          L.polyline(measurePoints, {
+            color: '#FACC15',
+            weight: 3.2,
+            dashArray: '8, 6',
+            interactive: false
+          }).addTo(measureGroup);
+          var lastPt = measurePoints[measurePoints.length - 1];
+          L.marker(lastPt, {
+            interactive: false,
+            icon: L.divIcon({
+              className: '',
+              html: '<div class="gis-distance-badge">' + formatDist(total) + formatAreaBadge(areaSqm) + '</div>',
+              iconSize: [0, 0],
+              iconAnchor: [-10, 12]
+            })
+          }).addTo(measureGroup);
+        }
+        if (window.AndroidGisBridge) {
+          if (window.AndroidGisBridge.onMeasureUpdatedWithArea) {
+            window.AndroidGisBridge.onMeasureUpdatedWithArea(total, measurePoints.length, areaSqm);
+          } else if (window.AndroidGisBridge.onMeasureUpdated) {
+            window.AndroidGisBridge.onMeasureUpdated(total, measurePoints.length);
+          }
+        }
+      }
+
+      function buildTurfExact100mBuffer(polyPts) {
+        if (typeof turf === 'undefined' || !polyPts || polyPts.length < 3) return null;
+        try {
+          var ring = polyPts.map(function (pt) { return [pt[1], pt[0]]; });
+          var first = ring[0];
+          var last = ring[ring.length - 1];
+          if (first[0] !== last[0] || first[1] !== last[1]) {
+            ring.push([first[0], first[1]]);
+          }
+          if (ring.length < 4) return null;
+          var turfPoly = turf.polygon([ring]);
+          var buffered = turf.buffer(turfPoly, 0.1, { units: 'kilometers', steps: 32 });
+          if (!buffered || !buffered.geometry) return null;
+          return buffered;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      window.setGisLayer = function (layerKey) {
+        if (!tileLayers[layerKey] || layerKey === currentLayerKey) return;
+        map.removeLayer(tileLayers[currentLayerKey]);
+        currentLayerKey = layerKey;
+        tileLayers[currentLayerKey].addTo(map);
+        tileLayers[currentLayerKey].bringToBack();
+      };
+
+      window.gisZoomIn = function () { map.zoomIn(); };
+      window.gisZoomOut = function () { map.zoomOut(); };
+
+      window.gisInvalidateSize = function () {
+        try {
+          map.invalidateSize({ animate: false });
+          setTimeout(function () { map.invalidateSize({ animate: false }); }, 180);
+          setTimeout(function () { map.invalidateSize({ animate: false }); }, 450);
+        } catch (e) {}
+      };
+
+      window.set3DMode = function (enabled) {
+        var el = document.getElementById('map');
+        if (!el) return;
+        if (enabled) {
+          el.classList.add('gis-3d-active');
+        } else {
+          el.classList.remove('gis-3d-active');
+        }
+        setTimeout(function () {
+          try { map.invalidateSize({ animate: false }); } catch (e) {}
+        }, 400);
+      };
+
+      window.gisCenterOn = function (lat, lng, zoom) {
+        if (typeof lat !== 'number' || typeof lng !== 'number') return;
+        var targetZoom = (typeof zoom === 'number' && zoom > 0) ? Math.min(22, zoom) : Math.max(map.getZoom(), 20);
+        map.flyTo([lat, lng], targetZoom, { animate: true, duration: 0.8 });
+      };
+
+      window.gisFitBounds = function (pointsJson) {
+        try {
+          var pts = typeof pointsJson === 'string' ? JSON.parse(pointsJson) : pointsJson;
+          if (!pts || pts.length === 0) return;
+          if (pts.length === 1) {
+            map.setView([pts[0][0], pts[0][1]], 18, { animate: true });
+            return;
+          }
+          var bounds = L.latLngBounds(pts);
+          if (bounds.isValid()) {
+            map.fitBounds(bounds, { padding: [40, 40], maxZoom: 20, animate: true });
+          }
+        } catch (e) {}
+      };
+
+      window.setMeasureMode = function (active) {
+        measureActive = !!active;
+        if (!measureActive) {
+          measurePoints = [];
+          renderMeasureOverlay();
+        }
+      };
+
+      window.startMeasureFrom = function (lat, lng) {
+        measureActive = true;
+        measurePoints = [[lat, lng]];
+        renderMeasureOverlay();
+      };
+
+      window.undoMeasurePoint = function () {
+        if (measurePoints.length > 0) {
+          measurePoints.pop();
+          renderMeasureOverlay();
+        }
+      };
+
+      window.clearMeasure = function () {
+        measurePoints = [];
+        renderMeasureOverlay();
+      };
+
+      window.updateHeading = function (azimuthDeg) {
+        liveHeadingDeg = Number(azimuthDeg) || 0;
+        var el = document.getElementById('gis-live-cone');
+        if (el) {
+          el.style.transform = 'rotate(' + liveHeadingDeg.toFixed(1) + 'deg)';
+        }
+      };
+
+      // Map click handler: Measure Mode adds points; Normal Mode opens coordinate bottom sheet
+      map.on('click', function (ev) {
+        var lat = ev.latlng.lat;
+        var lng = ev.latlng.lng;
+        if (measureActive) {
+          measurePoints.push([lat, lng]);
+          renderMeasureOverlay();
+        } else if (window.AndroidGisBridge && window.AndroidGisBridge.onMapTap) {
+          window.AndroidGisBridge.onMapTap(lat, lng);
+        }
+      });
+
+      window.updateGisState = function (stateJson) {
+        var state;
+        try {
+          state = typeof stateJson === 'string' ? JSON.parse(stateJson) : stateJson;
+        } catch (e) {
+          return;
+        }
+
+        if (state.layer && tileLayers[state.layer] && state.layer !== currentLayerKey) {
+          window.setGisLayer(state.layer);
+        }
+
+        // 1. Beat Boundaries + EXACT Geodesic 100m @turf/turf Buffer + Google Earth Gold Line (#FACC15)
+        beatGroup.clearLayers();
+
+        var beats = state.beats || [];
+        for (var b = 0; b < beats.length; b++) {
+          var beat = beats[b];
+          if (beat.visible === false) continue;
+
+          var polys = beat.polygons || [];
+          var labelPlaced = false;
+          var turfBufferDrawn = false;
+
+          for (var p = 0; p < polys.length; p++) {
+            var polyPts = polys[p];
+            if (!polyPts || polyPts.length < 2) continue;
+
+            if (polyPts.length >= 3) {
+              // Exact geodesic 100m outward buffer via @turf/turf
+              var turfBuf = buildTurfExact100mBuffer(polyPts);
+              if (turfBuf) {
+                L.geoJSON(turfBuf, {
+                  style: {
+                    color: '#EF4444',
+                    weight: 2.5,
+                    dashArray: '6, 6',
+                    fillColor: '#EF4444',
+                    fillOpacity: 0.08
+                  },
+                  interactive: false
+                }).addTo(beatGroup);
+                turfBufferDrawn = true;
+              }
+
+              // Google Earth-style bold yellow/gold beat border (#FACC15, weight: 3)
+              L.polygon(polyPts, {
+                color: '#FACC15',
+                weight: 3,
+                fillColor: '#FACC15',
+                fillOpacity: 0.08,
+                interactive: false
+              }).addTo(beatGroup);
+
+              if (!labelPlaced) {
+                var center = computePolygonCenter(polyPts);
+                if (center) {
+                  L.marker(center, {
+                    interactive: false,
+                    icon: L.divIcon({
+                      className: '',
+                      html: '<div class="beat-label-badge">' + escapeHtml(beat.name) + '</div>',
+                      iconSize: [0, 0]
+                    })
+                  }).addTo(beatGroup);
+                  labelPlaced = true;
+                }
+              }
+            } else {
+              L.polyline(polyPts, { color: '#FACC15', weight: 3, interactive: false }).addTo(beatGroup);
+            }
+          }
+
+          // Fallback to Kotlin buffer only if Turf couldn't buffer
+          if (!turfBufferDrawn && beat.buffer && beat.buffer.length >= 3) {
+            L.polygon(beat.buffer, {
+              color: '#EF4444',
+              weight: 2.5,
+              dashArray: '6, 6',
+              fillColor: '#EF4444',
+              fillOpacity: 0.08,
+              interactive: false
+            }).addTo(beatGroup);
+          }
+
+          var lines = beat.lineStrings || [];
+          for (var l = 0; l < lines.length; l++) {
+            if (lines[l] && lines[l].length >= 2) {
+              L.polyline(lines[l], { color: '#FACC15', weight: 2.4, opacity: 0.88, interactive: false }).addTo(beatGroup);
+            }
+          }
+        }
+
+        // 1b. Uploaded Custom GIS Layers (KML / KMZ / GeoJSON / GPX / CSV) with original names, colors & icons
+        customGisGroup.clearLayers();
+        var customLayers = state.customLayers || [];
+        for (var cl = 0; cl < customLayers.length; cl++) {
+          var lyr = customLayers[cl];
+          if (!lyr || lyr.visible === false) continue;
+
+          var cPolys = lyr.polygons || [];
+          for (var cp = 0; cp < cPolys.length; cp++) {
+            var cpg = cPolys[cp];
+            if (!cpg.points || cpg.points.length < 3) continue;
+            var pgStroke = cpg.strokeColor || lyr.color || '#D4AF37';
+            var pgFill = cpg.fillColor || pgStroke;
+            var polyObj = L.polygon(cpg.points, {
+              color: pgStroke,
+              weight: 3,
+              fillColor: pgFill,
+              fillOpacity: 0.16
+            });
+            if (cpg.name) {
+              polyObj.bindPopup('<b>' + escapeHtml(cpg.name) + '</b><br/><small>' + escapeHtml(lyr.name || '') + '</small>');
+            }
+            polyObj.addTo(customGisGroup);
+          }
+
+          var cLines = lyr.lines || [];
+          for (var cli = 0; cli < cLines.length; cli++) {
+            var cln = cLines[cli];
+            if (!cln.points || cln.points.length < 2) continue;
+            var lnColor = cln.color || lyr.color || '#D4AF37';
+            var lineObj = L.polyline(cln.points, {
+              color: lnColor,
+              weight: Number(cln.width) || 3,
+              opacity: 0.94
+            });
+            if (cln.name) {
+              lineObj.bindPopup('<b>' + escapeHtml(cln.name) + '</b><br/><small>' + escapeHtml(lyr.name || '') + '</small>');
+            }
+            lineObj.addTo(customGisGroup);
+          }
+
+          var cPms = lyr.placemarks || [];
+          for (var cpm = 0; cpm < cPms.length; cpm++) {
+            (function (pm, parentLayer) {
+              var pmColor = pm.color || parentLayer.color || '#D4AF37';
+              var glyph = customIconGlyph(pm.iconHint);
+              var pmHtml =
+                '<div class="gis-custom-pm-wrap">' +
+                  '<div class="gis-custom-pm-badge" style="background:' + escapeHtml(pmColor) + ';">' + glyph + '</div>' +
+                  (pm.name ? '<div class="gis-custom-pm-label">' + escapeHtml(pm.name) + '</div>' : '') +
+                '</div>';
+              var mk = L.marker([pm.lat, pm.lng], {
+                icon: L.divIcon({
+                  className: '',
+                  html: pmHtml,
+                  iconSize: [0, 0],
+                  iconAnchor: [0, 0]
+                })
+              });
+              mk.on('click', function (e) {
+                L.DomEvent.stopPropagation(e);
+                if (measureActive) {
+                  measurePoints.push([pm.lat, pm.lng]);
+                  renderMeasureOverlay();
+                } else {
+                  var descHtml = pm.description ? '<div style="margin-top:4px;font-size:12px;">' + escapeHtml(pm.description) + '</div>' : '';
+                  mk.bindPopup(
+                    '<b>' + escapeHtml(pm.name || 'Pin') + '</b>' +
+                    descHtml +
+                    '<div style="margin-top:4px;font-size:11px;color:#475569;">' +
+                    escapeHtml(parentLayer.name || '') + '<br/>' +
+                    pm.lat.toFixed(6) + ', ' + pm.lng.toFixed(6) + '</div>'
+                  ).openPopup();
+                }
+              });
+              mk.addTo(customGisGroup);
+            })(cPms[cpm], lyr);
+          }
+        }
+
+        // 2. KML Pillar Placemarks (Google Earth bold white numbers e.g. 278, 279, ..., 296)
+        pillarGroup.clearLayers();
+        var pillars = state.pillars || [];
+        for (var k = 0; k < pillars.length; k++) {
+          (function (pl) {
+            var pColor = pl.color || '#FFFFFF';
+            var html =
+              '<div class="gis-pillar-wrap">' +
+                '<div class="gis-pillar-dot" style="background:' + escapeHtml(pColor) + ';"></div>' +
+                '<div class="gis-pillar-label">' + escapeHtml(pl.name) + '</div>' +
+              '</div>';
+            var pm = L.marker([pl.lat, pl.lng], {
+              icon: L.divIcon({
+                className: '',
+                html: html,
+                iconSize: [0, 0],
+                iconAnchor: [0, 0]
+              })
+            });
+            pm.on('click', function (e) {
+              L.DomEvent.stopPropagation(e);
+              if (measureActive) {
+                measurePoints.push([pl.lat, pl.lng]);
+                renderMeasureOverlay();
+              } else if (window.AndroidGisBridge && window.AndroidGisBridge.onPillarClick) {
+                window.AndroidGisBridge.onPillarClick(String(pl.id));
+              }
+            });
+            pm.addTo(pillarGroup);
+          })(pillars[k]);
+        }
+
+        // 3. Saved patrol tracks
+        savedTrackGroup.clearLayers();
+        var savedTracks = state.savedTracks || [];
+        for (var s = 0; s < savedTracks.length; s++) {
+          if (savedTracks[s] && savedTracks[s].length >= 2) {
+            L.polyline(savedTracks[s], {
+              color: '#22C55E',
+              weight: 3,
+              opacity: 0.65,
+              interactive: false
+            }).addTo(savedTrackGroup);
+          }
+        }
+
+        // 4. Active live patrol trail
+        activeTrackGroup.clearLayers();
+        var activeTrack = state.activeTrack;
+        if (activeTrack) {
+          if (activeTrack.points && activeTrack.points.length >= 2) {
+            L.polyline(activeTrack.points, {
+              color: '#00E5FF',
+              weight: 4.5,
+              opacity: 0.95
+            }).addTo(activeTrackGroup);
+          }
+          var aStays = activeTrack.stayPoints || [];
+          for (var st = 0; st < aStays.length; st++) {
+            var sp = aStays[st];
+            L.marker([sp.lat, sp.lng], {
+              icon: L.divIcon({
+                className: '',
+                html: '<div class="gis-stay-dot"></div>',
+                iconSize: [14, 14],
+                iconAnchor: [7, 7]
+              })
+            }).bindTooltip(escapeHtml(sp.label || 'સ્ટે પોઈન્ટ'), { direction: 'top' }).addTo(activeTrackGroup);
+          }
+          var aObs = activeTrack.observations || [];
+          for (var ao = 0; ao < aObs.length; ao++) {
+            var ob = aObs[ao];
+            L.marker([ob.lat, ob.lng], {
+              icon: L.divIcon({
+                className: '',
+                html: '<div class="gis-pin-wrap" style="border-color:#0284C7;width:28px;height:28px;"><span class="gis-pin-inner" style="font-size:13px;">📷</span></div>',
+                iconSize: [28, 28],
+                iconAnchor: [14, 14]
+              })
+            }).bindTooltip(escapeHtml(ob.label || 'અવલોકન'), { direction: 'top' }).addTo(activeTrackGroup);
+          }
+        }
+
+        // 5. Return to Start / Base bearing line
+        returnLineGroup.clearLayers();
+        if (state.returnLine && state.returnLine.from && state.returnLine.to) {
+          var rf = state.returnLine.from;
+          var rt = state.returnLine.to;
+          L.polyline([rf, rt], {
+            color: '#38BDF8',
+            weight: 3,
+            dashArray: '8, 6',
+            interactive: false
+          }).addTo(returnLineGroup);
+          L.marker(rt, {
+            interactive: false,
+            icon: L.divIcon({
+              className: '',
+              html: '<div class="gis-endpoint-dot" style="background:#0284C7;">B</div>',
+              iconSize: [20, 20],
+              iconAnchor: [10, 10]
+            })
+          }).bindTooltip(escapeHtml(state.returnLine.label || 'Start'), { direction: 'top' }).addTo(returnLineGroup);
+          var rDist = haversineMeters(rf, rt);
+          var rMid = [(rf[0] + rt[0]) / 2, (rf[1] + rt[1]) / 2];
+          L.marker(rMid, {
+            interactive: false,
+            icon: L.divIcon({
+              className: '',
+              html: '<div class="gis-distance-badge">↩ ' + formatDist(rDist) + '</div>',
+              iconSize: [0, 0]
+            })
+          }).addTo(returnLineGroup);
+        }
+
+        // 6. Standard Markers (Water / Naka / Wildlife / SOS)
+        markerGroup.clearLayers();
+        var markers = state.markers || [];
+        for (var m = 0; m < markers.length; m++) {
+          (function (mk) {
+            var wrapClass = mk.isAlert ? 'gis-pin-wrap alert' : 'gis-pin-wrap';
+            var sym = pinSymbol(mk.kind, mk.isAlert);
+            var iconHtml = '<div class="' + wrapClass + '" style="border-color:' + escapeHtml(mk.color || '#14452F') + ';"><span class="gis-pin-inner">' + sym + '</span></div>';
+            var marker = L.marker([mk.lat, mk.lng], {
+              icon: L.divIcon({
+                className: '',
+                html: iconHtml,
+                iconSize: [34, 34],
+                iconAnchor: [17, 17]
+              })
+            });
+            marker.on('click', function (e) {
+              L.DomEvent.stopPropagation(e);
+              if (measureActive) {
+                measurePoints.push([mk.lat, mk.lng]);
+                renderMeasureOverlay();
+              } else if (window.AndroidGisBridge && window.AndroidGisBridge.onMarkerClick) {
+                window.AndroidGisBridge.onMarkerClick(String(mk.id));
+              }
+            });
+            marker.addTo(markerGroup);
+          })(markers[m]);
+        }
+
+        // 7. Live Officer GPS Dot + Heading Cone
+        livePosGroup.clearLayers();
+        if (state.liveLocation && typeof state.liveLocation.lat === 'number' && typeof state.liveLocation.lng === 'number') {
+          var ll = state.liveLocation;
+          var acc = ll.accuracy || 0;
+          if (acc > 3 && acc < 150) {
+            L.circle([ll.lat, ll.lng], {
+              radius: acc,
+              color: '#0EA5E9',
+              weight: 1.5,
+              fillColor: '#0EA5E9',
+              fillOpacity: 0.14,
+              interactive: false
+            }).addTo(livePosGroup);
+          }
+          var heading = (typeof ll.heading === 'number') ? ll.heading : liveHeadingDeg;
+          L.marker([ll.lat, ll.lng], {
+            interactive: false,
+            zIndexOffset: 900,
+            icon: L.divIcon({
+              className: '',
+              html:
+                '<div class="gis-live-wrap">' +
+                  '<div id="gis-live-cone" class="gis-heading-cone" style="transform:rotate(' + heading.toFixed(1) + 'deg);"></div>' +
+                  '<div class="gis-live-dot"></div>' +
+                '</div>',
+              iconSize: [56, 56],
+              iconAnchor: [28, 28]
+            })
+          }).addTo(livePosGroup);
+        }
+
+        // 8. Replay Mode
+        replayGroup.clearLayers();
+        replayCursorMarker = null;
+        replayPlayedLine = null;
+        var replay = state.replay;
+        if (replay && replay.points && replay.points.length > 0) {
+          replayPointsCache = replay.points;
+          if (replay.points.length >= 2) {
+            L.polyline(replay.points, { color: '#FFFFFF', weight: 5, opacity: 0.55 }).addTo(replayGroup);
+            var idx = typeof replay.playedIndex === 'number' ? replay.playedIndex : replay.points.length - 1;
+            idx = Math.max(0, Math.min(idx, replay.points.length - 1));
+            var playedPts = replay.points.slice(0, idx + 1);
+            replayPlayedLine = L.polyline(playedPts.length >= 2 ? playedPts : [replay.points[0], replay.points[0]], {
+              color: '#16A34A',
+              weight: 5,
+              opacity: 0.98
+            }).addTo(replayGroup);
+          }
+          L.marker(replay.points[0], {
+            icon: L.divIcon({
+              className: '',
+              html: '<div class="gis-endpoint-dot" style="background:#16A34A;">S</div>',
+              iconSize: [20, 20],
+              iconAnchor: [10, 10]
+            })
+          }).bindTooltip('શરૂઆત (Entry)', { direction: 'top' }).addTo(replayGroup);
+
+          if (replay.points.length >= 2) {
+            L.marker(replay.points[replay.points.length - 1], {
+              icon: L.divIcon({
+                className: '',
+                html: '<div class="gis-endpoint-dot" style="background:#EF4444;">E</div>',
+                iconSize: [20, 20],
+                iconAnchor: [10, 10]
+              })
+            }).bindTooltip('અંત (Exit)', { direction: 'top' }).addTo(replayGroup);
+          }
+
+          var rStays = replay.stayPoints || [];
+          for (var rs = 0; rs < rStays.length; rs++) {
+            var rsp = rStays[rs];
+            L.marker([rsp.lat, rsp.lng], {
+              icon: L.divIcon({
+                className: '',
+                html: '<div class="gis-stay-dot"></div>',
+                iconSize: [16, 16],
+                iconAnchor: [8, 8]
+              })
+            }).bindTooltip(escapeHtml(rsp.label || 'સ્ટે પોઈન્ટ'), { direction: 'top' }).addTo(replayGroup);
+          }
+
+          var rObs = replay.observations || [];
+          for (var ro = 0; ro < rObs.length; ro++) {
+            var rob = rObs[ro];
+            L.marker([rob.lat, rob.lng], {
+              icon: L.divIcon({
+                className: '',
+                html: '<div class="gis-pin-wrap" style="border-color:#0284C7;width:28px;height:28px;"><span class="gis-pin-inner" style="font-size:13px;">📷</span></div>',
+                iconSize: [28, 28],
+                iconAnchor: [14, 14]
+              })
+            }).bindTooltip(escapeHtml(rob.label || 'અવલોકન'), { direction: 'top' }).addTo(replayGroup);
+          }
+
+          var cIdx = typeof replay.playedIndex === 'number' ? replay.playedIndex : replay.points.length - 1;
+          cIdx = Math.max(0, Math.min(cIdx, replay.points.length - 1));
+          replayCursorMarker = L.marker(replay.points[cIdx], {
+            zIndexOffset: 1000,
+            icon: L.divIcon({
+              className: '',
+              html: '<div class="gis-replay-cursor"></div>',
+              iconSize: [20, 20],
+              iconAnchor: [10, 10]
+            })
+          }).addTo(replayGroup);
+
+          if (!hasAutoFittedReplay) {
+            var allFit = replay.points.slice();
+            for (var fi = 0; fi < rStays.length; fi++) allFit.push([rStays[fi].lat, rStays[fi].lng]);
+            window.gisFitBounds(allFit);
+            hasAutoFittedReplay = true;
+          }
+        }
+      };
+
+      window.updateReplayProgress = function (index) {
+        if (!replayPointsCache || replayPointsCache.length === 0) return;
+        var idx = Math.max(0, Math.min(index, replayPointsCache.length - 1));
+        if (replayPlayedLine && replayPointsCache.length >= 2) {
+          var sub = replayPointsCache.slice(0, idx + 1);
+          replayPlayedLine.setLatLngs(sub.length >= 2 ? sub : [replayPointsCache[0], replayPointsCache[0]]);
+        }
+        if (replayCursorMarker) {
+          replayCursorMarker.setLatLng(replayPointsCache[idx]);
+        }
+      };
+
+      map.whenReady(function () {
+        window.gisInvalidateSize();
+        if (window.AndroidGisBridge && window.AndroidGisBridge.onMapReady) {
+          window.AndroidGisBridge.onMapReady();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

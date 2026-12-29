@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Clean sprout / leaf vector icon -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12,21c-0.55,0 -1,-0.45 -1,-1v-6.1C7.35,13.5 4.5,10.45 4.5,6.7c0,-0.45 0.05,-0.9 0.14,-1.32c0.1,-0.45 0.52,-0.75 0.98,-0.68C9.05,5.25 11.75,7.95 12.2,11.3c0.35,-2.85 2.55,-5.2 5.45,-5.8c0.48,-0.1 0.96,0.18 1.1,0.65c0.16,0.52 0.25,1.08 0.25,1.65c0,3.65 -2.6,6.7 -6.0,7.38V20c0,0.55 -0.45,1 -1,1z" />
+</vector>
