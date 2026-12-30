@@ -31,6 +31,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,10 +48,12 @@ import com.example.util.GeoFenceZoneStatus
 import com.example.util.GisTileCache
 import com.example.util.KmlPillarStore
 import com.example.util.LocationHelper
+import com.example.util.NakaConfig
 import com.example.util.PillarConditionStatus
 import com.example.util.PillarStatusRecord
 import com.example.util.ReportAndExportEngine
 import com.example.util.StoredKmlPillar
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.*
 
@@ -302,7 +306,15 @@ internal fun MyLocationGoogleEarthSheet(
     val eval = remember(point.lat, point.lng, beatBoundaries) {
         GeoFenceAndBoundaryEngine.evaluatePointAgainstBoundaries(point.lat, point.lng, beatBoundaries)
     }
-    val borderStatusText = remember(eval) {
+    val borderCompactLabel = remember(eval) {
+        when (eval.status) {
+            GeoFenceZoneStatus.INSIDE_SAFE -> eval.nearestBeatName.ifBlank { "બીટ અંદર" }
+            GeoFenceZoneStatus.BORDER_BUFFER_100M -> "⚠ ${eval.distanceMeters.roundToInt()}m બફર"
+            GeoFenceZoneStatus.REVENUE_OUTSIDE -> "⚠ બહાર (${eval.distanceMeters.roundToInt()}m)"
+            GeoFenceZoneStatus.NO_BOUNDARY -> "અપલોડ નથી"
+        }
+    }
+    val borderFullLabel = remember(eval) {
         when (eval.status) {
             GeoFenceZoneStatus.INSIDE_SAFE -> "✓ ${eval.nearestBeatName.ifBlank { "બીટ" }} ની અંદર"
             GeoFenceZoneStatus.BORDER_BUFFER_100M -> "⚠ ${eval.nearestBeatName.ifBlank { "બીટ" }} બોર્ડરથી ${eval.distanceMeters.roundToInt()} m (100m બફર)"
@@ -326,10 +338,10 @@ internal fun MyLocationGoogleEarthSheet(
     val accuracyBadge = remember(point.accuracyMeters) { gpsAccuracyBadgeStyle(point.accuracyMeters) }
 
     Surface(
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        color = Color(0xFFF8FAF7),
-        border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.72f)),
-        shadowElevation = 10.dp,
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFFF7F4E8),
+        border = BorderStroke(1.2.dp, HeaderRoyalGold.copy(alpha = 0.80f)),
+        shadowElevation = 8.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("live_location_nonblocking_sheet")
@@ -337,27 +349,18 @@ internal fun MyLocationGoogleEarthSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Top subtle drag handle
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(HeaderDeepGreen.copy(alpha = 0.22f))
-            )
-
-            // Header row: icon + title + accuracy pill + copy + close
+            // Top Line: Icon + Title + GPS Badge + Copy & Close
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(HeaderDeepGreen),
                     contentAlignment = Alignment.Center
@@ -366,18 +369,18 @@ internal fun MyLocationGoogleEarthSheet(
                         imageVector = if (point.isOfficerGps) Icons.Filled.MyLocation else Icons.Filled.Place,
                         contentDescription = point.title,
                         tint = HeroPillGoldBg,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = point.title,
                             fontFamily = GujaratiFontFamily,
-                            fontSize = 14.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = HeaderDeepGreen,
                             maxLines = 1,
@@ -387,234 +390,268 @@ internal fun MyLocationGoogleEarthSheet(
                         if (point.isOfficerGps) {
                             Surface(
                                 color = accuracyBadge.containerColor,
-                                shape = RoundedCornerShape(50)
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(0.5.dp, accuracyBadge.contentColor.copy(alpha = 0.35f))
                             ) {
                                 Text(
                                     text = accuracyBadge.label,
                                     style = TabularMapTextStyle.copy(
-                                        fontSize = 10.sp,
+                                        fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = accuracyBadge.contentColor,
                                     maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                                 )
                             }
                         }
                     }
                     Text(
                         text = dmsText,
-                        style = TabularMapTextStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                        style = TabularMapTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                         color = StatusWaterBlue,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(
-                    onClick = { copyGpsToClipboard(context, point.lat, point.lng, onShowMessage) },
-                    modifier = Modifier.testTag("loc_sheet_copy_gps")
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .border(0.8.dp, HeaderRoyalGold.copy(alpha = 0.45f), CircleShape)
+                        .clickable { copyGpsToClipboard(context, point.lat, point.lng, onShowMessage) }
+                        .testTag("loc_sheet_copy_gps"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = "GPS કોપી કરો", tint = HeaderDeepGreen, modifier = Modifier.size(19.dp))
+                    Icon(
+                        Icons.Filled.ContentCopy,
+                        contentDescription = "GPS કોપી કરો",
+                        tint = HeaderDeepGreen,
+                        modifier = Modifier.size(15.dp)
+                    )
                 }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("loc_sheet_close_button")
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .border(0.8.dp, HeaderRoyalGold.copy(alpha = 0.45f), CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .testTag("loc_sheet_close_button"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "બંધ કરો", tint = Color(0xFF475569), modifier = Modifier.size(19.dp))
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "બંધ કરો",
+                        tint = HeaderDeepGreen,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
 
-            // Location details + Elevation unit dropdown + Auto Beat Detection
-            Surface(
-                color = Color.White,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, HeaderDeepGreen.copy(alpha = 0.12f)),
-                modifier = Modifier.fillMaxWidth()
+            // 3 Compact Equal Boxes Row: Decimal GPS | ઊંચાઈ | બીટ બોર્ડર
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                // Box 1: Decimal GPS
+                Surface(
+                    color = Color(0xFFFAF8F2),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(0.8.dp, HeaderRoyalGold.copy(alpha = 0.40f)),
+                    modifier = Modifier.weight(1.22f)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         Text(
-                            text = String.format(Locale.US, "%.6f, %.6f", point.lat, point.lng),
-                            style = TabularMapTextStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium),
-                            color = HeaderDeepGreen
+                            text = "GPS",
+                            fontFamily = HeaderEnglishSansFamily,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = HeaderDeepGreen.copy(alpha = 0.65f),
+                            maxLines = 1
                         )
+                        Text(
+                            text = String.format(Locale.US, "%.5f, %.5f", point.lat, point.lng),
+                            style = TabularMapTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = HeaderDeepGreen,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
 
-                        // Elevation dropdown unit switcher
-                        Box {
-                            Surface(
-                                onClick = { unitMenuExpanded = true },
-                                color = HeaderDeepGreen.copy(alpha = 0.08f),
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(0.5.dp, HeaderRoyalGold.copy(alpha = 0.7f)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("loc_sheet_elevation_dropdown")
+                // Box 2: ઊંચાઈ (clickable unit dropdown)
+                Box(modifier = Modifier.weight(0.84f)) {
+                    Surface(
+                        onClick = { unitMenuExpanded = true },
+                        color = Color(0xFFFAF8F2),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.8.dp, HeaderRoyalGold.copy(alpha = 0.40f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("loc_sheet_elevation_dropdown")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Text(
-                                        text = "ઊંચાઈ: ${elevationUnit.format(point.altitudeMeters)}",
-                                        style = TabularMapTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                        color = HeaderDeepGreen,
-                                        maxLines = 1
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Filled.ArrowDropDown,
-                                        contentDescription = "એકમ બદલો",
-                                        tint = HeaderDeepGreen,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                                Text(
+                                    text = "ઊંચાઈ",
+                                    fontFamily = GujaratiFontFamily,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HeaderDeepGreen.copy(alpha = 0.65f),
+                                    maxLines = 1
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.ArrowDropDown,
+                                    contentDescription = "એકમ બદલો",
+                                    tint = HeaderDeepGreen.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(12.dp)
+                                )
                             }
-
-                            DropdownMenu(
-                                expanded = unitMenuExpanded,
-                                onDismissRequest = { unitMenuExpanded = false },
-                                containerColor = Color(0xFF0F241B)
-                            ) {
-                                ElevationUnit.entries.forEach { unit ->
-                                    val isSelected = unit == elevationUnit
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = unit.label,
-                                                style = TabularMapTextStyle.copy(
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                                ),
-                                                color = if (isSelected) HeroPillGoldBg else Color.White
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = if (isSelected) Icons.Filled.Check else Icons.Filled.Height,
-                                                contentDescription = null,
-                                                tint = if (isSelected) HeroPillGoldBg else Color.White.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        },
-                                        onClick = {
-                                            onElevationUnitChange(unit)
-                                            unitMenuExpanded = false
-                                        }
-                                    )
-                                }
-                            }
+                            Text(
+                                text = elevationUnit.format(point.altitudeMeters),
+                                style = TabularMapTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                                color = HeaderDeepGreen,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    DropdownMenu(
+                        expanded = unitMenuExpanded,
+                        onDismissRequest = { unitMenuExpanded = false },
+                        containerColor = Color(0xFF0B3624)
                     ) {
-                        Text(
-                            text = borderStatusText,
-                            fontFamily = GujaratiFontFamily,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = borderStatusColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (nearestText.isNotBlank()) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "📌 ${nearest?.first?.name.orEmpty()} (${nearest?.second?.let { formatDistanceFromOfficer(it) }.orEmpty()})",
-                                style = TabularMapTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                                color = HeaderDeepGreen,
-                                maxLines = 1
+                        ElevationUnit.entries.forEach { unit ->
+                            val isSelected = unit == elevationUnit
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = unit.label,
+                                        style = TabularMapTextStyle.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (isSelected) HeroPillGoldBg else Color.White
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Filled.Check else Icons.Filled.Height,
+                                        contentDescription = null,
+                                        tint = if (isSelected) HeroPillGoldBg else Color.White.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                },
+                                onClick = {
+                                    onElevationUnitChange(unit)
+                                    unitMenuExpanded = false
+                                }
                             )
                         }
                     }
                 }
+
+                // Box 3: બીટ બોર્ડર
+                Surface(
+                    color = Color(0xFFFAF8F2),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(0.8.dp, HeaderRoyalGold.copy(alpha = 0.40f)),
+                    modifier = Modifier.weight(0.94f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = "બીટ બોર્ડર",
+                            fontFamily = GujaratiFontFamily,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = HeaderDeepGreen.copy(alpha = 0.65f),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = borderCompactLabel,
+                            fontFamily = GujaratiFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = borderStatusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
-            // Save to project (Google Earth-style) button
-            Button(
-                onClick = onSaveToProjectClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = HeaderDeepGreen,
-                    contentColor = Color.White
-                ),
-                border = BorderStroke(1.dp, HeaderRoyalGold),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .testTag("loc_sheet_save_to_project_button")
-            ) {
-                Icon(Icons.Filled.BookmarkAdd, contentDescription = null, tint = HeroPillGoldBg, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Save to project (પ્રોજેક્ટમાં સેવ કરો)",
-                    fontFamily = GujaratiFontFamily,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // 1-Line Quick Action Buttons Grid: Measure | Google Maps | WhatsApp
+            // Single Thin Row of 4 Equal Buttons: સેવ કરો | માપન | મેપ્સ | WhatsApp
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                OutlinedButton(
+                // 1. સેવ કરો (Primary Forest Green)
+                CompactLocationActionButton(
+                    icon = Icons.Filled.BookmarkAdd,
+                    label = "સેવ કરો",
+                    bgColor = HeaderDeepGreen,
+                    contentColor = Color.White,
+                    iconTint = HeroPillGoldBg,
+                    borderColor = HeaderRoyalGold.copy(alpha = 0.70f),
+                    onClick = onSaveToProjectClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("loc_sheet_save_to_project_button")
+                )
+                // 2. માપન
+                CompactLocationActionButton(
+                    icon = Icons.Filled.Straighten,
+                    label = "માપન",
+                    bgColor = Color.White,
+                    contentColor = HeaderDeepGreen,
+                    iconTint = HeaderDeepGreen,
+                    borderColor = HeaderRoyalGold.copy(alpha = 0.45f),
                     onClick = {
                         onStartMeasure(point.lat, point.lng)
                         onDismiss()
                     },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.White,
-                        contentColor = HeaderDeepGreen
-                    ),
-                    border = BorderStroke(1.dp, HeaderDeepGreen.copy(alpha = 0.28f)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("loc_sheet_measure_button")
-                ) {
-                    Icon(Icons.Filled.Straighten, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Measure",
-                        style = TabularMapTextStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                }
-                OutlinedButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("loc_sheet_measure_button")
+                )
+                // 3. મેપ્સ
+                CompactLocationActionButton(
+                    icon = Icons.Filled.Directions,
+                    label = "મેપ્સ",
+                    bgColor = Color.White,
+                    contentColor = HeaderDeepGreen,
+                    iconTint = HeaderDeepGreen,
+                    borderColor = HeaderRoyalGold.copy(alpha = 0.45f),
                     onClick = { openGoogleMapsDirections(context, point.lat, point.lng, onShowMessage) },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.White,
-                        contentColor = HeaderDeepGreen
-                    ),
-                    border = BorderStroke(1.dp, HeaderDeepGreen.copy(alpha = 0.28f)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("loc_sheet_gmaps_button")
-                ) {
-                    Icon(Icons.Filled.Directions, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Maps",
-                        style = TabularMapTextStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                }
-                OutlinedButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("loc_sheet_gmaps_button")
+                )
+                // 4. WhatsApp
+                CompactLocationActionButton(
+                    icon = Icons.Filled.Share,
+                    label = "WhatsApp",
+                    bgColor = Color.White,
+                    contentColor = HeaderDeepGreen,
+                    iconTint = Color(0xFF15803D),
+                    borderColor = HeaderRoyalGold.copy(alpha = 0.45f),
                     onClick = {
                         shareLocationOnWhatsApp(
                             context = context,
@@ -623,28 +660,62 @@ internal fun MyLocationGoogleEarthSheet(
                             lng = point.lng,
                             altitudeMeters = point.altitudeMeters,
                             nearestPillarText = nearestText,
-                            borderStatusText = borderStatusText,
+                            borderStatusText = borderFullLabel,
                             onDone = onShowMessage
                         )
                     },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.White,
-                        contentColor = HeaderDeepGreen
-                    ),
-                    border = BorderStroke(1.dp, HeaderDeepGreen.copy(alpha = 0.28f)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("loc_sheet_whatsapp_button")
-                ) {
-                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "WhatsApp",
-                        style = TabularMapTextStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
-                }
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("loc_sheet_whatsapp_button")
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactLocationActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    bgColor: Color,
+    contentColor: Color,
+    iconTint: Color,
+    borderColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = bgColor,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(0.9.dp, borderColor),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .height(36.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier.size(13.dp)
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = label,
+                fontFamily = GujaratiFontFamily,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1111,6 +1182,7 @@ internal fun MarkerDetailBottomSheet(
     pin: ForestMapPin,
     officerLocation: GisLiveLocation?,
     onStartMeasure: ((Double, Double) -> Unit)? = null,
+    onEditNaka: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -1161,6 +1233,11 @@ internal fun MarkerDetailBottomSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (pin.isRevenueAlert) SosEmergencyRed else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (pin.kind == MapPinKind.NAKA && onEditNaka != null) {
+                    IconButton(onClick = { onDismiss(); onEditNaka() }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "નાકા એડિટ કરો", tint = HeaderRoyalGold)
+                    }
                 }
                 IconButton(onClick = { copyGpsToClipboard(context, pin.lat, pin.lng, onShowMessage) }) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = "GPS કોપી કરો", tint = HeaderDeepGreen)
@@ -1283,42 +1360,73 @@ internal fun MapLegendInfoSheet(
     boundaryCount: Int,
     pillarCount: Int,
     markerCount: Int,
+    isOnline: Boolean = true,
+    prefetchLat: Double = 21.5222,
+    prefetchLng: Double = 70.5176,
+    currentLayerKey: String = "hybrid",
     onToggleOfflineCaching: (Boolean) -> Unit,
     onClearTileCache: () -> Unit,
+    onShowMessage: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val cachedTiles = remember { GisTileCache.getCachedTileCount(context) }
-    val cachedMb = remember { GisTileCache.getCachedSizeMb(context) }
+    val scope = rememberCoroutineScope()
+    var cachedTiles by remember { mutableIntStateOf(GisTileCache.getCachedTileCount(context)) }
+    var cachedMb by remember { mutableDoubleStateOf(GisTileCache.getCachedSizeMb(context)) }
+    var isPrefetching by remember { mutableStateOf(false) }
+    var prefetchProgress by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = Color(0xFFF7F4E8)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 18.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "નકશાની વિગત (Legend) અને ઓફલાઇન કેશ",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = GirnarDeepGreen
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "ઓફલાઇન મેપ અને વિગત",
+                    fontFamily = GujaratiFontFamily,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = HeaderDeepGreen,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    color = if (isOnline) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(0.8.dp, HeaderRoyalGold.copy(alpha = 0.6f))
+                ) {
+                    Text(
+                        text = if (isOnline) "● ઓનલાઈન" else "● ઓફલાઈન મોડ",
+                        fontFamily = GujaratiFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isOnline) Color(0xFF166534) else Color(0xFF92400E),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
 
             Surface(
-                color = ForestSageTint.copy(alpha = 0.5f),
+                color = Color.White,
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("માર્કર અને થાંભલા સ્થિતિ", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text("માર્કર અને થાંભલા સ્થિતિ", fontFamily = GujaratiFontFamily, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = HeaderDeepGreen)
                     LegendInfoRow("━ બીટ બોર્ડર (Google Earth Gold #FACC15)", GirnarGoldBright)
                     LegendInfoRow("┅ ૧૦૦ મીટર Exact Geodesic રેવન્યુ બફર (Turf.js)", Color(0xFFEF4444))
                     LegendInfoRow("● થાંભલો: સારો", StatusPresentGreen)
@@ -1332,8 +1440,9 @@ internal fun MapLegendInfoSheet(
             }
 
             Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                color = Color.White,
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1343,22 +1452,74 @@ internal fun MapLegendInfoSheet(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("ઓફલાઇન મેપ ટાઇલ કેશિંગ", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("ઓફલાઇન મેપ ટાઇલ કેશિંગ", fontFamily = GujaratiFontFamily, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = HeaderDeepGreen)
                             Text(
                                 text = "ટાઇલ્સ: $cachedTiles (${String.format(Locale.US, "%.1f", cachedMb)} MB) • બોર્ડર: $boundaryCount • પિન્સ: $pillarCount • માર્કર્સ: $markerCount",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = Color(0xFF475569)
                             )
                         }
                         Switch(checked = offlineCachingEnabled, onCheckedChange = onToggleOfflineCaching)
                     }
+                    Text(
+                        text = "નેટ બંધ હોય ત્યારે પણ કેશ થયેલી સેટેલાઈટ ટાઈલ્સ, KML/GeoJSON, પિન્સ, GPS માપન અને લાઈવ ટ્રેક લોકલ સ્ટોરેજમાં સેવ થઈને નેટ આવતા ઓટો-સિંક થાય છે.",
+                        fontFamily = GujaratiFontFamily,
+                        fontSize = 11.sp,
+                        color = Color(0xFF475569)
+                    )
+                    Button(
+                        onClick = {
+                            if (!isOnline) {
+                                onShowMessage("નવી ટાઈલ્સ ડાઉનલોડ કરવા માટે ઈન્ટરનેટ ચાલુ કરો. હાલની $cachedTiles ટાઈલ્સ ઓફલાઈન ઉપલબ્ધ છે.")
+                                return@Button
+                            }
+                            isPrefetching = true
+                            prefetchProgress = "શરૂ થઈ રહ્યું છે..."
+                            scope.launch {
+                                val (ok, total) = GisTileCache.prefetchAreaTiles(
+                                    context = context,
+                                    centerLat = prefetchLat,
+                                    centerLng = prefetchLng,
+                                    layerKey = currentLayerKey
+                                ) { done, tot ->
+                                    prefetchProgress = "$done / $tot ટાઈલ્સ..."
+                                }
+                                isPrefetching = false
+                                cachedTiles = GisTileCache.getCachedTileCount(context)
+                                cachedMb = GisTileCache.getCachedSizeMb(context)
+                                prefetchProgress = ""
+                                onShowMessage("ઓફલાઈન વિસ્તાર સેવ થયો ($ok/$total ટાઈલ્સ)!")
+                            }
+                        },
+                        enabled = !isPrefetching,
+                        colors = ButtonDefaults.buttonColors(containerColor = HeaderDeepGreen, contentColor = Color.White),
+                        border = BorderStroke(1.dp, HeaderRoyalGold),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("offline_prefetch_area_button")
+                    ) {
+                        if (isPrefetching) {
+                            CircularProgressIndicator(modifier = Modifier.size(17.dp), color = HeroPillGoldBg, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(prefetchProgress, fontFamily = GujaratiFontFamily, fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Filled.DownloadForOffline, contentDescription = null, tint = HeroPillGoldBg, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("આ વિસ્તાર ઓફલાઈન સેવ કરો", fontFamily = GujaratiFontFamily, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     OutlinedButton(
-                        onClick = onClearTileCache,
+                        onClick = {
+                            onClearTileCache()
+                            cachedTiles = GisTileCache.getCachedTileCount(context)
+                            cachedMb = GisTileCache.getCachedSizeMb(context)
+                        },
+                        border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, tint = HeaderDeepGreen, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("ટાઇલ કેશ સાફ કરો")
+                        Text("ટાઇલ કેશ સાફ કરો", fontFamily = GujaratiFontFamily, color = HeaderDeepGreen)
                     }
                 }
             }
@@ -1386,25 +1547,29 @@ internal fun QuickPinDialog(
     session: OfficerSession,
     defaultBeat: String,
     initialLocation: GisLiveLocation?,
+    presetCoords: Pair<Double, Double>? = null,
     onDismiss: () -> Unit,
     onSaveQuickPin: (category: String, title: String, note: String, lat: Double, lng: Double, photoPath: String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var category by remember { mutableStateOf(QuickPinCategories.first()) }
     var title by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var photoPath by remember { mutableStateOf("") }
-    var lat by remember { mutableDoubleStateOf(initialLocation?.lat ?: 21.5222) }
-    var lng by remember { mutableDoubleStateOf(initialLocation?.lng ?: 70.5176) }
+    var lat by remember(presetCoords) { mutableDoubleStateOf(presetCoords?.first ?: initialLocation?.lat ?: 21.5222) }
+    var lng by remember(presetCoords) { mutableDoubleStateOf(presetCoords?.second ?: initialLocation?.lng ?: 70.5176) }
+    var isFromMapLongPress by remember(presetCoords) { mutableStateOf(presetCoords != null) }
     var isFetchingGps by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (LocationHelper.hasLocationPermission(context)) {
+    LaunchedEffect(presetCoords) {
+        if (presetCoords == null && LocationHelper.hasLocationPermission(context)) {
             isFetchingGps = true
             LocationHelper.getCurrentLocation(context)?.let { coord ->
                 lat = coord.latitude
                 lng = coord.longitude
+                isFromMapLongPress = false
             }
             isFetchingGps = false
         }
@@ -1412,20 +1577,79 @@ internal fun QuickPinDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = Color(0xFFF7F4E8),
         shape = RoundedCornerShape(20.dp),
-        title = { Text("ઝડપી GPS પિન ઉમેરો", fontWeight = FontWeight.Bold) },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Filled.AddLocationAlt, contentDescription = null, tint = HeaderDeepGreen)
+                Text(
+                    text = "નવો પિન ઉમેરો",
+                    fontFamily = GujaratiFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = HeaderDeepGreen
+                )
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = if (isFetchingGps) "High-Accuracy GPS મેળવી રહ્યું છે..."
-                    else String.format(Locale.US, "📍 લાઇવ GPS: %.6f, %.6f", lat, lng),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StatusWaterBlue,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Surface(
+                    color = HeaderDeepGreen,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when {
+                                    isFetchingGps -> "High-Accuracy GPS મેળવી રહ્યું છે..."
+                                    isFromMapLongPress -> "📍 મેપ પર લોંગ-પ્રેસથી પસંદ કરેલ:"
+                                    else -> "📍 લાઈવ GPS લોકેશન:"
+                                },
+                                fontFamily = GujaratiFontFamily,
+                                fontSize = 10.sp,
+                                color = HeroPillGoldBg
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%.6f, %.6f", lat, lng),
+                                style = TabularMapTextStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                        }
+                        if (isFromMapLongPress) {
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        if (LocationHelper.hasLocationPermission(context)) {
+                                            isFetchingGps = true
+                                            LocationHelper.getCurrentLocation(context)?.let { coord ->
+                                                lat = coord.latitude
+                                                lng = coord.longitude
+                                                isFromMapLongPress = false
+                                            }
+                                            isFetchingGps = false
+                                        } else {
+                                            onShowMessage("લાઈવ GPS માટે લોકેશન મંજૂરી આપો.")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("લાઈવ GPS", fontFamily = GujaratiFontFamily, fontSize = 10.5.sp, color = HeroPillGoldBg, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1434,7 +1658,11 @@ internal fun QuickPinDialog(
                         FilterChip(
                             selected = category == cat,
                             onClick = { category = cat },
-                            label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(cat, fontFamily = GujaratiFontFamily, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = HeaderDeepGreen,
+                                selectedLabelColor = Color.White
+                            ),
                             modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
@@ -1442,15 +1670,27 @@ internal fun QuickPinDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("નામ / શીર્ષક") },
+                    label = { Text("નામ / શીર્ષક", fontFamily = GujaratiFontFamily) },
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HeaderDeepGreen,
+                        focusedLabelColor = HeaderDeepGreen,
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("quick_pin_title_input")
                 )
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("નોંધ / વિગત") },
+                    label = { Text("નોંધ / વિગત", fontFamily = GujaratiFontFamily) },
                     minLines = 2,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HeaderDeepGreen,
+                        focusedLabelColor = HeaderDeepGreen,
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("quick_pin_note_input")
                 )
                 GeoTaggedPhotoPickerRow(
@@ -1471,17 +1711,201 @@ internal fun QuickPinDialog(
                     val safeNote = note.trim().ifBlank { safeTitle }
                     onSaveQuickPin(category, safeTitle, safeNote, lat, lng, photoPath)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = GirnarDeepGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = HeaderDeepGreen, contentColor = Color.White),
+                border = BorderStroke(1.dp, HeaderRoyalGold),
                 modifier = Modifier.heightIn(min = 48.dp).testTag("save_quick_pin_button")
             ) {
-                Icon(Icons.Filled.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.AddLocationAlt, contentDescription = null, tint = HeroPillGoldBg, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("નકશા પર પિન કરો")
+                Text("નકશા પર પિન કરો", fontFamily = GujaratiFontFamily, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("રદ કરો")
+                Text("રદ કરો", fontFamily = GujaratiFontFamily, color = HeaderDeepGreen)
+            }
+        }
+    )
+}
+
+@Composable
+internal fun EditableNakaDialog(
+    current: NakaConfig,
+    liveLocation: GisLiveLocation?,
+    onDismiss: () -> Unit,
+    onSave: (NakaConfig) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember(current) { mutableStateOf(current.name) }
+    var latText by remember(current) { mutableStateOf(String.format(Locale.US, "%.6f", current.lat)) }
+    var lngText by remember(current) { mutableStateOf(String.format(Locale.US, "%.6f", current.lng)) }
+    var description by remember(current) { mutableStateOf(current.description) }
+    var isFetching by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFFF7F4E8),
+        shape = RoundedCornerShape(18.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Filled.Home, contentDescription = null, tint = HeaderDeepGreen)
+                Text(
+                    text = "નાકા / હોમ વિગત એડિટ કરો",
+                    fontFamily = GujaratiFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = HeaderDeepGreen,
+                    fontSize = 16.sp
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("નાકાનું નામ", fontFamily = GujaratiFontFamily) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HeaderDeepGreen,
+                        focusedLabelColor = HeaderDeepGreen,
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("naka_edit_name_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = latText,
+                        onValueChange = { latText = it },
+                        label = { Text("Latitude", fontFamily = HeaderEnglishSansFamily, fontSize = 11.5.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HeaderDeepGreen,
+                            focusedLabelColor = HeaderDeepGreen,
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White
+                        ),
+                        modifier = Modifier.weight(1f).testTag("naka_edit_lat_input")
+                    )
+                    OutlinedTextField(
+                        value = lngText,
+                        onValueChange = { lngText = it },
+                        label = { Text("Longitude", fontFamily = HeaderEnglishSansFamily, fontSize = 11.5.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HeaderDeepGreen,
+                            focusedLabelColor = HeaderDeepGreen,
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White
+                        ),
+                        modifier = Modifier.weight(1f).testTag("naka_edit_lng_input")
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (liveLocation != null && (liveLocation.lat != 0.0 || liveLocation.lng != 0.0)) {
+                            latText = String.format(Locale.US, "%.6f", liveLocation.lat)
+                            lngText = String.format(Locale.US, "%.6f", liveLocation.lng)
+                            onShowMessage("હાલનું લાઈવ GPS લોકેશન ભરવામાં આવ્યું.")
+                        } else {
+                            scope.launch {
+                                if (!LocationHelper.hasLocationPermission(context)) {
+                                    onShowMessage("લાઈવ GPS માટે લોકેશન મંજૂરી આપો.")
+                                    return@launch
+                                }
+                                isFetching = true
+                                val coord = LocationHelper.getCurrentLocation(context)
+                                isFetching = false
+                                if (coord != null) {
+                                    latText = String.format(Locale.US, "%.6f", coord.latitude)
+                                    lngText = String.format(Locale.US, "%.6f", coord.longitude)
+                                } else {
+                                    onShowMessage("GPS લોકેશન મળ્યું નથી.")
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isFetching,
+                    border = BorderStroke(1.dp, HeaderRoyalGold),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.White,
+                        contentColor = HeaderDeepGreen
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Filled.MyLocation, contentDescription = null, tint = HeaderDeepGreen, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isFetching) "GPS મેળવે છે..." else "હાલનું લાઈવ GPS વાપરો",
+                        fontFamily = GujaratiFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("વિગત / નોંધ (વૈકલ્પિક)", fontFamily = GujaratiFontFamily) },
+                    minLines = 2,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = HeaderDeepGreen,
+                        focusedLabelColor = HeaderDeepGreen,
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("naka_edit_desc_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val lat = latText.trim().toDoubleOrNull()
+                    val lng = lngText.trim().toDoubleOrNull()
+                    if (lat == null || lng == null || lat !in -90.0..90.0 || lng !in -180.0..180.0) {
+                        onShowMessage("કૃપા કરીને સાચા Latitude અને Longitude દાખલ કરો.")
+                        return@Button
+                    }
+                    onSave(
+                        current.copy(
+                            name = name.trim().ifBlank { NakaConfig.DEFAULT_NAME },
+                            lat = lat,
+                            lng = lng,
+                            description = description.trim()
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = HeaderDeepGreen, contentColor = Color.White),
+                border = BorderStroke(1.dp, HeaderRoyalGold),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("naka_edit_save_button")
+            ) {
+                Icon(Icons.Filled.Save, contentDescription = null, tint = HeroPillGoldBg, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("સેવ કરો", fontFamily = GujaratiFontFamily, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("રદ કરો", fontFamily = GujaratiFontFamily, color = HeaderDeepGreen)
             }
         }
     )

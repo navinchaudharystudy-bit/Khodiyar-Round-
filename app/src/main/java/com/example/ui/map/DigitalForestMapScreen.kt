@@ -9,9 +9,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +50,8 @@ import com.example.ui.theme.*
 import com.example.util.BoundaryPoint
 import com.example.util.CompassHelper
 import com.example.util.DateTimeHelper
+import com.example.data.sync.NetworkMonitor
+import com.example.util.EditableNakaStore
 import com.example.util.GeoFenceAndBoundaryEngine
 import com.example.util.GeoFenceMultiLayerExtensions
 import com.example.util.GeoFenceZoneStatus
@@ -56,6 +60,7 @@ import com.example.util.GisTileCache
 import com.example.util.KmlExporter
 import com.example.util.KmlPillarStore
 import com.example.util.LocationHelper
+import com.example.util.NakaConfig
 import com.example.util.ParsedBoundaryLayer
 import com.example.util.ParsedGisLayerContent
 import com.example.util.PillarConditionStatus
@@ -129,7 +134,14 @@ fun DigitalForestMapScreen(
     var showFullscreenLayerMenu by remember { mutableStateOf(false) }
     var isFullScreen by remember { mutableStateOf(false) }
     var showLegendSheet by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
     var showQuickPinDialog by remember { mutableStateOf(false) }
+    var quickPinPresetCoords by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var showEditNakaDialog by remember { mutableStateOf(false) }
+    var nakaConfig by remember(context) { mutableStateOf(EditableNakaStore.loadLocal(context)) }
+    val networkMonitor = remember(context) { NetworkMonitor(context.applicationContext) }
+    val isOnline by remember(networkMonitor) { networkMonitor.isOnlineFlow }
+        .collectAsStateWithLifecycle(initialValue = networkMonitor.isCurrentlyOnline())
     var selectedPin by remember { mutableStateOf<ForestMapPin?>(null) }
     var selectedPillar by remember { mutableStateOf<StoredKmlPillar?>(null) }
     var inspectedLocation by remember { mutableStateOf<InspectedLocationPoint?>(null) }
@@ -141,6 +153,27 @@ fun DigitalForestMapScreen(
     var officerLocation by remember { mutableStateOf<GisLiveLocation?>(null) }
     var hasAutoFocusedOnGps by remember { mutableStateOf(false) }
     var hiddenBeatNames by remember { mutableStateOf(setOf<String>()) }
+
+    // Keep editable Naka config synced offline-first + Firestore real-time
+    LaunchedEffect(context) {
+        EditableNakaStore.observe(context).collect { cfg ->
+            nakaConfig = cfg
+        }
+    }
+    LaunchedEffect(isOnline) {
+        if (isOnline) {
+            EditableNakaStore.syncPendingIfNeeded(
+                context,
+                session.displayName.ifBlank { session.role.badgeTitle }
+            )
+        }
+    }
+
+    fun scrollToMapTop() {
+        scope.launch {
+            scrollState.animateScrollTo(0)
+        }
+    }
 
     // High-accuracy weighted GPS averaging ring buffer (last 5 accurate readings)
     val gpsSamples = remember { mutableStateListOf<GisLiveLocation>() }
@@ -351,7 +384,7 @@ fun DigitalForestMapScreen(
             }
     }
 
-    val allPins = remember(waterPoints, wildlife, nakaRecords, sosAlerts, beatBoundaries, session.role) {
+    val allPins = remember(waterPoints, wildlife, nakaRecords, sosAlerts, beatBoundaries, session.role, nakaConfig) {
         buildList {
             waterPoints.filter { it.latitude != 0.0 || it.longitude != 0.0 }.forEach { wp ->
                 val lvl = WaterLevel.safeValueOf(wp.waterLevel)
@@ -381,15 +414,19 @@ fun DigitalForestMapScreen(
             val todayIso = DateTimeHelper.todayIso()
             val todayNakaCount = nakaRecords.count { it.date == todayIso }
             val suspiciousCount = nakaRecords.count { it.suspiciousActivity }
+            val nakaSub = buildString {
+                if (nakaConfig.description.isNotBlank()) append("${nakaConfig.description} • ")
+                append("આજના વાહનો: $todayNakaCount • કુલ નોંધ: ${nakaRecords.size}")
+                if (suspiciousCount > 0) append(" • શંકાસ્પદ: $suspiciousCount")
+            }
             add(
                 ForestMapPin(
                     id = "naka_khodiyar_main",
-                    label = "ખોડિયાર નાકા ચેકપોસ્ટ",
-                    subtitle = "આજના વાહનો: $todayNakaCount • કુલ નોંધ: ${nakaRecords.size}" +
-                        if (suspiciousCount > 0) " • શંકાસ્પદ: $suspiciousCount" else "",
+                    label = nakaConfig.name,
+                    subtitle = nakaSub,
                     timeLabel = DateTimeHelper.formatDisplayDate(todayIso),
-                    lat = 21.5290,
-                    lng = 70.5190,
+                    lat = nakaConfig.lat,
+                    lng = nakaConfig.lng,
                     color = EarthBarkBrown,
                     colorHex = "#795548",
                     kind = MapPinKind.NAKA,
@@ -478,11 +515,11 @@ fun DigitalForestMapScreen(
     val savedTrackPolylines = remember { emptyList<List<com.example.util.SmartTrackPoint>>() }
     val activeTrackOverlay: GisActiveTrackOverlay? = null
 
-    // Return-to-Base line (Khodiyar Naka)
-    val returnLine = remember(showReturnToStart, officerLocation) {
+    // Return-to-Base line (Editable Naka / Home)
+    val returnLine = remember(showReturnToStart, officerLocation, nakaConfig) {
         val loc = officerLocation ?: return@remember null
         if (!showReturnToStart) return@remember null
-        GisReturnLine(loc.lat, loc.lng, 21.5290, 70.5190, "ખોડિયાર નાકા")
+        GisReturnLine(loc.lat, loc.lng, nakaConfig.lat, nakaConfig.lng, nakaConfig.name)
     }
 
     // Search matches (pillars + map pins)
@@ -689,6 +726,8 @@ fun DigitalForestMapScreen(
         photoPath: String
     ) {
         showQuickPinDialog = false
+        quickPinPresetCoords = null
+        val offlineSuffix = if (!isOnline) " (ઓફલાઈન સેવ — નેટ આવતા ઓટો-સિંક થશે)" else ""
         val today = DateTimeHelper.todayIso()
         val nowTime = SmartPatrolEngine.formatTimeHHmm(System.currentTimeMillis())
         val staff = session.displayName.ifBlank { session.role.badgeTitle }
@@ -709,7 +748,7 @@ fun DigitalForestMapScreen(
                         notes = note
                     )
                 )
-                onShowMessage("નવો વોટર પોઈન્ટ GPS પર પિન થયો.")
+                onShowMessage("નવો વોટર પોઈન્ટ GPS પર પિન થયો.$offlineSuffix")
             }
             category == "નાકા નોંધ" && onSaveNakaRecord != null -> {
                 onSaveNakaRecord(
@@ -724,11 +763,11 @@ fun DigitalForestMapScreen(
                         photoPath = photoPath
                     )
                 )
-                onShowMessage("નાકા નોંધ સેવ થઈ.")
+                onShowMessage("નાકા નોંધ સેવ થઈ.$offlineSuffix")
             }
             else -> {
                 onAddQuickObservation(category, "$title — $note", photoPath)
-                onShowMessage("ઝડપી GPS પિન સાચવાઈ ગઈ.")
+                onShowMessage("ઝડપી GPS પિન સાચવાઈ ગઈ.$offlineSuffix")
             }
         }
         mapController.centerOn(lat, lng, 17)
@@ -770,12 +809,12 @@ fun DigitalForestMapScreen(
             .fillMaxSize()
             .background(Color(0xFFF7F4E8))
     ) {
-        val targetMapHeight = (maxHeight * 0.55f).coerceIn(375.dp, 525.dp)
+        val targetMapHeight = (maxHeight * 0.65f).coerceIn(450.dp, 620.dp)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(bottom = maxOf(navBottom + 88.dp, 96.dp))
         ) {
             // 1. SINGLE Curved Official Top Header (#0B3624 + 3.dp #D4AF37 border)
@@ -818,24 +857,46 @@ fun DigitalForestMapScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Surface(
-                            color = liveAccuracyBadge.containerColor,
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.7f)),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.padding(end = 6.dp)
                         ) {
-                            Text(
-                                text = liveAccuracyBadge.label,
-                                style = TextStyle(
-                                    fontFamily = HeaderEnglishSansFamily,
-                                    fontFeatureSettings = "tnum",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = liveAccuracyBadge.contentColor,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
+                            if (!isOnline) {
+                                Surface(
+                                    color = Color(0xFFFEF3C7),
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.7f))
+                                ) {
+                                    Text(
+                                        text = "ઓફલાઈન",
+                                        fontFamily = GujaratiFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF92400E),
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = liveAccuracyBadge.containerColor,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.7f))
+                            ) {
+                                Text(
+                                    text = liveAccuracyBadge.label,
+                                    style = TextStyle(
+                                        fontFamily = HeaderEnglishSansFamily,
+                                        fontFeatureSettings = "tnum",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = liveAccuracyBadge.contentColor,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                     Box(
@@ -1020,7 +1081,7 @@ fun DigitalForestMapScreen(
                 }
             }
 
-            // 3. 25% Taller Premium Fixed Rounded Map Card (55vh, min 375.dp, max 525.dp)
+            // 3. 1.5x Larger Official Map Card (65vh, min 450.dp, max 620.dp)
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = HeaderDeepGreen,
@@ -1055,6 +1116,7 @@ fun DigitalForestMapScreen(
                             headingDegrees = headingDegrees,
                             returnLine = returnLine,
                             offlineCachingEnabled = session.offlineMapCachingEnabled,
+                            isOnline = isOnline,
                             onMarkerClick = { markerId ->
                                 selectedPin = allPins.firstOrNull { it.id == markerId }
                             },
@@ -1069,6 +1131,11 @@ fun DigitalForestMapScreen(
                                     isOfficerGps = false,
                                     title = "પસંદ કરેલ સ્થળ"
                                 )
+                            },
+                            onMapLongPress = { lat, lng ->
+                                triggerBoundaryVibration(context)
+                                quickPinPresetCoords = lat to lng
+                                showQuickPinDialog = true
                             },
                             onMeasureAreaUpdated = { meters, count, areaSqm ->
                                 measureDistanceMeters = meters
@@ -1254,48 +1321,23 @@ fun DigitalForestMapScreen(
                             onClick = { isFullScreen = true },
                             modifier = Modifier.testTag("map_fullscreen_button")
                         )
-                    }
-
-                    // Bottom-left: શુદ્ધ ગુજરાતી "નાકા પર જાઓ" button
-                    if (inspectedLocation == null) {
-                        Surface(
+                        // Icon-only Editable Home / Naka Button (Tap: Zoom + Line, Long-press: Edit)
+                        MapHomeNakaIconButton(
+                            active = showReturnToStart,
                             onClick = {
+                                mapController.centerOn(nakaConfig.lat, nakaConfig.lng, 17)
                                 showReturnToStart = !showReturnToStart
-                                if (showReturnToStart) {
-                                    onShowMessage("નાકા તરફનો સીધો રસ્તો અને અંતર બતાવ્યું છે.")
-                                }
+                                onShowMessage(
+                                    if (showReturnToStart) "${nakaConfig.name} પર ઝૂમ કર્યું (લાંબું દબાવી એડિટ કરો)."
+                                    else "${nakaConfig.name} પર ઝૂમ કર્યું."
+                                )
                             },
-                            color = if (showReturnToStart) StatusWaterBlue else HeaderDeepGreen.copy(alpha = 0.95f),
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, HeaderRoyalGold),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 10.dp, bottom = 10.dp)
-                                .heightIn(min = 38.dp)
-                                .testTag("map_return_to_start_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Home,
-                                    contentDescription = "નાકા પર જાઓ",
-                                    tint = HeroPillGoldBg,
-                                    modifier = Modifier.requiredSize(15.dp)
-                                )
-                                Text(
-                                    text = if (showReturnToStart) "નાકા લાઈન બંધ" else "નાકા પર જાઓ",
-                                    fontFamily = GujaratiFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                    maxLines = 1
-                                )
-                            }
-                        }
+                            onLongClick = {
+                                triggerBoundaryVibration(context)
+                                showEditNakaDialog = true
+                            },
+                            modifier = Modifier.testTag("map_return_to_start_button")
+                        )
                     }
 
                     // Non-blocking tapped location card inside map bottom
@@ -1336,7 +1378,10 @@ fun DigitalForestMapScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    onClick = { showQuickPinDialog = true },
+                    onClick = {
+                        quickPinPresetCoords = null
+                        showQuickPinDialog = true
+                    },
                     shape = RoundedCornerShape(14.dp),
                     color = HeaderDeepGreen,
                     border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.7f)),
@@ -1489,6 +1534,7 @@ fun DigitalForestMapScreen(
                         }
                         if (pts.isNotEmpty()) {
                             mapController.fitBounds(pts)
+                            scrollToMapTop()
                             onShowMessage("${fld.name} પર ઝૂમ કર્યું.")
                         } else {
                             onShowMessage("${fld.name} માં કોઈ GPS પોઈન્ટ કે બોર્ડર નથી.")
@@ -1498,7 +1544,37 @@ fun DigitalForestMapScreen(
                         val pts = GisLayerParserAndExporter.decodeLayerFeatures(lyr).allPoints()
                         if (pts.isNotEmpty()) {
                             mapController.fitBounds(pts)
+                            scrollToMapTop()
                             onShowMessage("${lyr.name} પર ઝૂમ કર્યું.")
+                        } else {
+                            onShowMessage("${lyr.name} માં કોઈ GPS બાઉન્ડ મળ્યું નથી.")
+                        }
+                    },
+                    onOpenLayerOnMap = { lyr ->
+                        var toggledVisibility = false
+                        // Ensure ancestor folders are visible so the layer appears immediately
+                        var curFolder = folderMap[lyr.folderId]
+                        val seenFolders = mutableSetOf<String>()
+                        while (curFolder != null && seenFolders.add(curFolder.id)) {
+                            if (!curFolder.isVisible) {
+                                onToggleMapFolderVisible(curFolder)
+                                toggledVisibility = true
+                            }
+                            curFolder = curFolder.parentId?.let { folderMap[it] }
+                        }
+                        // Turn the layer ON if currently hidden
+                        if (!lyr.isVisible) {
+                            onToggleMapLayerVisible(lyr)
+                            toggledVisibility = true
+                        }
+                        val pts = GisLayerParserAndExporter.decodeLayerFeatures(lyr).allPoints()
+                        scrollToMapTop()
+                        if (pts.isNotEmpty()) {
+                            scope.launch {
+                                if (toggledVisibility) delay(160)
+                                mapController.fitBounds(pts)
+                            }
+                            onShowMessage("${lyr.name} મેપ પર ખોલ્યું અને ઝૂમ કર્યું.")
                         } else {
                             onShowMessage("${lyr.name} માં કોઈ GPS બાઉન્ડ મળ્યું નથી.")
                         }
@@ -1532,6 +1608,28 @@ fun DigitalForestMapScreen(
                     onMarkBoundaryPoint = {
                         if (LocationHelper.hasLocationPermission(context)) captureAndMarkBoundaryPoint()
                         else gpsPermLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                    },
+                    onManualBoundaryPoint = { ptName, lat, lng, elev ->
+                        val targetName = selectedFolder?.name ?: selectedBeat.beatName
+                        val targetColor = selectedFolder?.colorHex ?: selectedBeat.colorHex
+                        onMarkBoundaryPoint(targetName, targetColor, BoundaryPoint(lat, lng))
+                        val label = ptName.ifBlank { "BP-${kmlPillars.count { it.beatName == targetName } + 1}" }
+                        val desc = buildString {
+                            append("મેન્યુઅલ બોર્ડર પોઈન્ટ")
+                            if (elev != null && elev > 0.0) append(" • ઊંચાઈ: ${String.format(Locale.US, "%.2f", elev)} m")
+                        }
+                        kmlPillars = KmlPillarStore.addSinglePillar(
+                            context = context,
+                            beatName = targetName,
+                            name = label,
+                            description = desc,
+                            lat = lat,
+                            lng = lng
+                        )
+                        mapController.centerOn(lat, lng, 18)
+                        scrollToMapTop()
+                        val offlineSuffix = if (!isOnline) " (ઓફલાઈન સેવ)" else ""
+                        onShowMessage("મેન્યુઅલ પોઈન્ટ \"$label\" ($targetName) સેવ થયો.$offlineSuffix")
                     },
                     onUndoLastBoundaryPoint = {
                         val targetName = selectedFolder?.name ?: selectedBeat.beatName
@@ -1699,10 +1797,16 @@ fun DigitalForestMapScreen(
                     headingDegrees = headingDegrees,
                     returnLine = returnLine,
                     offlineCachingEnabled = session.offlineMapCachingEnabled,
+                    isOnline = isOnline,
                     onMarkerClick = { markerId -> selectedPin = allPins.firstOrNull { it.id == markerId } },
                     onPillarClick = { pillarId -> selectedPillar = kmlPillars.firstOrNull { it.id == pillarId } },
                     onMapTap = { lat, lng ->
                         inspectedLocation = InspectedLocationPoint(lat, lng, 0.0, false, "પસંદ કરેલ સ્થળ")
+                    },
+                    onMapLongPress = { lat, lng ->
+                        triggerBoundaryVibration(context)
+                        quickPinPresetCoords = lat to lng
+                        showQuickPinDialog = true
                     },
                     onMeasureAreaUpdated = { meters, count, areaSqm ->
                         measureDistanceMeters = meters
@@ -1875,9 +1979,23 @@ fun DigitalForestMapScreen(
                     MapFloatingIconButton(Icons.Filled.Info, "નકશાની વિગત", { showLegendSheet = true })
                     MapFloatingIconButton(
                         icon = Icons.Filled.AddLocationAlt,
-                        contentDescription = "ઝડપી પિન ઉમેરો",
+                        contentDescription = "નવો પિન ઉમેરો",
                         tint = HeroPillGoldBg,
-                        onClick = { showQuickPinDialog = true }
+                        onClick = {
+                            quickPinPresetCoords = null
+                            showQuickPinDialog = true
+                        }
+                    )
+                    MapHomeNakaIconButton(
+                        active = showReturnToStart,
+                        onClick = {
+                            fullscreenController.centerOn(nakaConfig.lat, nakaConfig.lng, 17)
+                            showReturnToStart = !showReturnToStart
+                        },
+                        onLongClick = {
+                            triggerBoundaryVibration(context)
+                            showEditNakaDialog = true
+                        }
                     )
                 }
 
@@ -2021,23 +2139,30 @@ fun DigitalForestMapScreen(
                 if (isFullScreen) fullscreenController.startMeasureFrom(lat, lng)
                 onShowMessage("માપ શરૂ થયું — હવે બીજા પોઈન્ટ પર ટેપ કરો.")
             },
+            onEditNaka = if (pin.kind == MapPinKind.NAKA) { { showEditNakaDialog = true } } else null,
             onDismiss = { selectedPin = null },
             onShowMessage = onShowMessage
         )
     }
 
     if (showLegendSheet) {
+        val centerLat = officerLocation?.lat ?: nakaConfig.lat
+        val centerLng = officerLocation?.lng ?: nakaConfig.lng
         MapLegendInfoSheet(
             offlineCachingEnabled = session.offlineMapCachingEnabled,
             boundaryCount = beatBoundaries.size,
             pillarCount = kmlPillars.size,
             markerCount = allPins.size,
+            isOnline = isOnline,
+            prefetchLat = centerLat,
+            prefetchLng = centerLng,
+            currentLayerKey = currentLayer.key,
             onToggleOfflineCaching = onToggleOfflineMapCaching,
             onClearTileCache = {
                 GisTileCache.clearTileCache(context)
                 onShowMessage("ઓફલાઇન મેપ ટાઇલ કેશ સાફ થયો.")
-                showLegendSheet = false
             },
+            onShowMessage = onShowMessage,
             onDismiss = { showLegendSheet = false }
         )
     }
@@ -2047,8 +2172,38 @@ fun DigitalForestMapScreen(
             session = session,
             defaultBeat = selectedBeat.beatName,
             initialLocation = officerLocation,
-            onDismiss = { showQuickPinDialog = false },
+            presetCoords = quickPinPresetCoords,
+            onDismiss = {
+                showQuickPinDialog = false
+                quickPinPresetCoords = null
+            },
             onSaveQuickPin = ::handleQuickPinSave,
+            onShowMessage = onShowMessage
+        )
+    }
+
+    if (showEditNakaDialog) {
+        EditableNakaDialog(
+            current = nakaConfig,
+            liveLocation = officerLocation,
+            onDismiss = { showEditNakaDialog = false },
+            onSave = { updated ->
+                showEditNakaDialog = false
+                nakaConfig = updated
+                scope.launch {
+                    val synced = EditableNakaStore.saveAndSync(
+                        context = context,
+                        config = updated,
+                        updatedBy = session.displayName.ifBlank { session.role.badgeTitle }
+                    )
+                    mapController.centerOn(updated.lat, updated.lng, 17)
+                    if (isFullScreen) fullscreenController.centerOn(updated.lat, updated.lng, 17)
+                    onShowMessage(
+                        if (synced) "${updated.name} અપડેટ અને ક્લાઉડ સિંક થયું!"
+                        else "${updated.name} ઓફલાઈન સેવ થયું — નેટ આવતા ઓટો-સિંક થશે."
+                    )
+                }
+            },
             onShowMessage = onShowMessage
         )
     }
@@ -2109,5 +2264,38 @@ private fun MapFloatingIconButton(
         Box(contentAlignment = Alignment.Center) {
             Icon(imageVector = icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(18.dp))
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MapHomeNakaIconButton(
+    active: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (active) HeaderRoyalGold else HeaderDeepGreen.copy(alpha = 0.90f)
+    val iconTint = if (active) HeaderDeepGreen else Color(0xFFEBD17E)
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(36.dp)
+            .shadow(4.dp, CircleShape)
+            .clip(CircleShape)
+            .background(bgColor)
+            .border(1.dp, HeaderRoyalGold.copy(alpha = 0.70f), CircleShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Home,
+            contentDescription = "નાકા પર જાઓ (લાંબું દબાવી એડિટ કરો)",
+            tint = iconTint,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }

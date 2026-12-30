@@ -566,8 +566,76 @@
         }
       };
 
+      // Long-press (~600ms) handler to drop a new pin at exact Lat/Lng
+      var suppressNextClick = false;
+      var lpTimer = null;
+      var lpStartX = 0;
+      var lpStartY = 0;
+      var lpLatLng = null;
+
+      function cancelLongPress() {
+        if (lpTimer) {
+          clearTimeout(lpTimer);
+          lpTimer = null;
+        }
+        lpLatLng = null;
+      }
+
+      var mapContainer = map.getContainer();
+      mapContainer.addEventListener('touchstart', function (ev) {
+        if (measureActive || !ev.touches || ev.touches.length !== 1) {
+          cancelLongPress();
+          return;
+        }
+        cancelLongPress();
+        var t = ev.touches[0];
+        lpStartX = t.clientX;
+        lpStartY = t.clientY;
+        var rect = mapContainer.getBoundingClientRect();
+        var captured = map.containerPointToLatLng([t.clientX - rect.left, t.clientY - rect.top]);
+        lpLatLng = captured;
+        lpTimer = setTimeout(function () {
+          lpTimer = null;
+          if (!measureActive && captured && window.AndroidGisBridge && window.AndroidGisBridge.onMapLongPress) {
+            suppressNextClick = true;
+            setTimeout(function () { suppressNextClick = false; }, 400);
+            window.AndroidGisBridge.onMapLongPress(captured.lat, captured.lng);
+          }
+        }, 600);
+      }, { passive: true });
+
+      mapContainer.addEventListener('touchmove', function (ev) {
+        if (!lpTimer || !ev.touches || ev.touches.length !== 1) {
+          cancelLongPress();
+          return;
+        }
+        var t = ev.touches[0];
+        var dx = t.clientX - lpStartX;
+        var dy = t.clientY - lpStartY;
+        if (dx * dx + dy * dy > 100) {
+          cancelLongPress();
+        }
+      }, { passive: true });
+
+      mapContainer.addEventListener('touchend', cancelLongPress, { passive: true });
+      mapContainer.addEventListener('touchcancel', cancelLongPress, { passive: true });
+
+      // Suppress browser context menu on map and support desktop right-click / Leaflet contextmenu
+      map.on('contextmenu', function (ev) {
+        if (measureActive) return;
+        if (window.AndroidGisBridge && window.AndroidGisBridge.onMapLongPress) {
+          suppressNextClick = true;
+          setTimeout(function () { suppressNextClick = false; }, 400);
+          window.AndroidGisBridge.onMapLongPress(ev.latlng.lat, ev.latlng.lng);
+        }
+      });
+
       // Map click handler: Measure Mode adds points; Normal Mode opens coordinate bottom sheet
       map.on('click', function (ev) {
+        if (suppressNextClick) {
+          suppressNextClick = false;
+          return;
+        }
         var lat = ev.latlng.lat;
         var lng = ev.latlng.lng;
         if (measureActive) {

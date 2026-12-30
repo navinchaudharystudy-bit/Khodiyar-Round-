@@ -77,6 +77,30 @@ object KmlPillarStore {
         return remaining
     }
 
+    fun addSinglePillar(
+        context: Context,
+        beatName: String,
+        name: String,
+        description: String,
+        lat: Double,
+        lng: Double
+    ): List<StoredKmlPillar> {
+        val current = loadAllPillars(context)
+        val safeBeat = beatName.replace(Regex("[^a-zA-Z0-9_]"), "_").ifBlank { "beat" }
+        val safeName = name.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { "${current.size + 1}" }
+        val entry = StoredKmlPillar(
+            id = "pillar_manual_${safeBeat}_${safeName}_${System.currentTimeMillis()}",
+            beatName = beatName,
+            name = name.trim().ifBlank { "BP-${current.size + 1}" },
+            description = description.trim(),
+            lat = lat,
+            lng = lng
+        )
+        val updated = current + entry
+        persistAll(context, updated)
+        return updated
+    }
+
     fun loadAllPillars(context: Context): List<StoredKmlPillar> {
         val file = storeFile(context)
         if (!file.exists()) return emptyList()

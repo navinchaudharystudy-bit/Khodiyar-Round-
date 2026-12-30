@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,11 +127,13 @@ internal fun GisLayerFolderManagerCard(
     onDeleteLayer: (MapLayerEntity) -> Unit,
     onZoomToFolder: (MapFolderEntity) -> Unit,
     onZoomToLayer: (MapLayerEntity) -> Unit,
+    onOpenLayerOnMap: (MapLayerEntity) -> Unit = onZoomToLayer,
     onOpenFolderInGoogleEarth: (MapFolderEntity) -> Unit,
     onDownloadFolderKml: (MapFolderEntity) -> Unit,
     onOpenLayerInGoogleEarth: (MapLayerEntity) -> Unit,
     onDownloadLayerKml: (MapLayerEntity) -> Unit,
     onMarkBoundaryPoint: () -> Unit,
+    onManualBoundaryPoint: ((name: String, lat: Double, lng: Double, elevationMeters: Double?) -> Unit)? = null,
     onUndoLastBoundaryPoint: () -> Unit,
     onToggleAllVisible: ((showAll: Boolean) -> Unit)? = null
 ) {
@@ -141,6 +145,7 @@ internal fun GisLayerFolderManagerCard(
     var deletingFolder by remember { mutableStateOf<MapFolderEntity?>(null) }
     var editingLayer by remember { mutableStateOf<MapLayerEntity?>(null) }
     var deletingLayer by remember { mutableStateOf<MapLayerEntity?>(null) }
+    var showAddBorderPointDialog by remember { mutableStateOf(false) }
 
     val folderMap = remember(folders) { folders.associateBy { it.id } }
     val childrenByParent = remember(folders) { folders.groupBy { it.parentId } }
@@ -448,6 +453,7 @@ internal fun GisLayerFolderManagerCard(
                                     LayerTreeRowItem(
                                         row = row,
                                         canUploadAndDelete = canUploadAndDelete,
+                                        onOpenOnMap = { onOpenLayerOnMap(row.layer) },
                                         onToggleVisible = { onToggleLayerVisible(row.layer) },
                                         onZoomToBounds = { onZoomToLayer(row.layer) },
                                         onRenameColor = { editingLayer = row.layer },
@@ -470,7 +476,13 @@ internal fun GisLayerFolderManagerCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = onMarkBoundaryPoint,
+                    onClick = {
+                        if (onManualBoundaryPoint != null) {
+                            showAddBorderPointDialog = true
+                        } else {
+                            onMarkBoundaryPoint()
+                        }
+                    },
                     enabled = !isCapturingGps && selectedFolder != null,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -630,6 +642,22 @@ internal fun GisLayerFolderManagerCard(
                 TextButton(onClick = { deletingLayer = null }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("રદ કરો", fontFamily = GujaratiFontFamily, color = HeaderDeepGreen)
                 }
+            }
+        )
+    }
+
+    // Add Border Point Dialog (Live GPS + Manual Entry)
+    if (showAddBorderPointDialog && onManualBoundaryPoint != null) {
+        AddBorderPointModeDialog(
+            folderName = selectedFolder?.name ?: "પસંદ કરેલ ફોલ્ડર",
+            onDismiss = { showAddBorderPointDialog = false },
+            onCaptureLiveGps = {
+                showAddBorderPointDialog = false
+                onMarkBoundaryPoint()
+            },
+            onSaveManualPoint = { ptName, lat, lng, elev ->
+                showAddBorderPointDialog = false
+                onManualBoundaryPoint(ptName, lat, lng, elev)
             }
         )
     }
@@ -863,6 +891,7 @@ private fun FolderTreeRowItem(
 private fun LayerTreeRowItem(
     row: GisTreeRow.LayerRow,
     canUploadAndDelete: Boolean,
+    onOpenOnMap: () -> Unit,
     onToggleVisible: () -> Unit,
     onZoomToBounds: () -> Unit,
     onRenameColor: () -> Unit,
@@ -895,6 +924,7 @@ private fun LayerTreeRowItem(
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFFFAF8F2))
             .border(0.6.dp, HeaderRoyalGold.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpenOnMap)
             .testTag("gis_layer_row_${layer.id}")
     ) {
         Row(
@@ -1098,6 +1128,226 @@ private fun GisNameColorDialog(
                 modifier = Modifier.heightIn(min = 48.dp).testTag("gis_dialog_confirm_button")
             ) {
                 Text(confirmLabel, fontFamily = GujaratiFontFamily, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("રદ કરો", fontFamily = GujaratiFontFamily, color = HeaderDeepGreen)
+            }
+        }
+    )
+}
+
+@Composable
+private fun AddBorderPointModeDialog(
+    folderName: String,
+    onDismiss: () -> Unit,
+    onCaptureLiveGps: () -> Unit,
+    onSaveManualPoint: (name: String, lat: Double, lng: Double, elevationMeters: Double?) -> Unit
+) {
+    var isManualMode by remember { mutableStateOf(false) }
+    var pointName by remember { mutableStateOf("") }
+    var latText by remember { mutableStateOf("") }
+    var lngText by remember { mutableStateOf("") }
+    var elevText by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFFF7F4E8),
+        shape = RoundedCornerShape(18.dp),
+        title = {
+            Column {
+                Text(
+                    text = "બોર્ડર પોઈન્ટ નોંધો",
+                    fontFamily = GujaratiFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = HeaderDeepGreen,
+                    fontSize = 16.5.sp
+                )
+                Text(
+                    text = "બીટ / ફોલ્ડર: $folderName",
+                    fontFamily = GujaratiFontFamily,
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF475569)
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Mode selector tabs
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        onClick = { isManualMode = false; errorMsg = null },
+                        color = if (!isManualMode) HeaderDeepGreen else Color.White,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (!isManualMode) HeaderRoyalGold else HeaderRoyalGold.copy(alpha = 0.45f)),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("border_point_live_tab")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                            Text(
+                                text = "લાઈવ GPS",
+                                fontFamily = GujaratiFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (!isManualMode) Color.White else HeaderDeepGreen,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { isManualMode = true; errorMsg = null },
+                        color = if (isManualMode) HeaderDeepGreen else Color.White,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (isManualMode) HeaderRoyalGold else HeaderRoyalGold.copy(alpha = 0.45f)),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("border_point_manual_tab")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                            Text(
+                                text = "મેન્યુઅલ પોઈન્ટ",
+                                fontFamily = GujaratiFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isManualMode) Color.White else HeaderDeepGreen,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (!isManualMode) {
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Filled.MyLocation, contentDescription = null, tint = HeaderDeepGreen, modifier = Modifier.size(22.dp))
+                            Text(
+                                text = "તમારા હાલના High-Accuracy GPS લોકેશન પરથી સીધો બોર્ડર પોઈન્ટ નોંધાશે (ઓફલાઈન પણ કામ કરશે).",
+                                fontFamily = GujaratiFontFamily,
+                                fontSize = 12.sp,
+                                color = HeaderDeepGreen
+                            )
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = pointName,
+                        onValueChange = { pointName = it },
+                        label = { Text("પોઈન્ટ નંબર / નામ", fontFamily = GujaratiFontFamily) },
+                        placeholder = { Text("દા.ત. BP-01 અથવા 278", fontFamily = GujaratiFontFamily, fontSize = 12.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HeaderDeepGreen,
+                            focusedLabelColor = HeaderDeepGreen,
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("manual_bp_name_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = latText,
+                            onValueChange = { latText = it; errorMsg = null },
+                            label = { Text("Latitude", fontFamily = HeaderEnglishSansFamily, fontSize = 11.5.sp) },
+                            placeholder = { Text("21.5222", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = HeaderDeepGreen,
+                                focusedLabelColor = HeaderDeepGreen,
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White
+                            ),
+                            modifier = Modifier.weight(1f).testTag("manual_bp_lat_input")
+                        )
+                        OutlinedTextField(
+                            value = lngText,
+                            onValueChange = { lngText = it; errorMsg = null },
+                            label = { Text("Longitude", fontFamily = HeaderEnglishSansFamily, fontSize = 11.5.sp) },
+                            placeholder = { Text("70.5176", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = HeaderDeepGreen,
+                                focusedLabelColor = HeaderDeepGreen,
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White
+                            ),
+                            modifier = Modifier.weight(1f).testTag("manual_bp_lng_input")
+                        )
+                    }
+                    OutlinedTextField(
+                        value = elevText,
+                        onValueChange = { elevText = it },
+                        label = { Text("ઊંચાઈ (મી. — વૈકલ્પિક)", fontFamily = GujaratiFontFamily) },
+                        placeholder = { Text("દા.ત. 86.2", fontFamily = GujaratiFontFamily, fontSize = 12.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HeaderDeepGreen,
+                            focusedLabelColor = HeaderDeepGreen,
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("manual_bp_elev_input")
+                    )
+                    errorMsg?.let { err ->
+                        Text(
+                            text = err,
+                            fontFamily = GujaratiFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SosEmergencyRed
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (!isManualMode) {
+                        onCaptureLiveGps()
+                    } else {
+                        val lat = latText.trim().toDoubleOrNull()
+                        val lng = lngText.trim().toDoubleOrNull()
+                        if (lat == null || lng == null || lat !in -90.0..90.0 || lng !in -180.0..180.0) {
+                            errorMsg = "સાચા Latitude અને Longitude દાખલ કરો."
+                            return@Button
+                        }
+                        val elev = elevText.trim().toDoubleOrNull()
+                        onSaveManualPoint(pointName.trim(), lat, lng, elev)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = HeaderDeepGreen, contentColor = Color.White),
+                border = BorderStroke(1.dp, HeaderRoyalGold),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("border_point_confirm_button")
+            ) {
+                Icon(
+                    imageVector = if (!isManualMode) Icons.Filled.MyLocation else Icons.Filled.Save,
+                    contentDescription = null,
+                    tint = HeroPillGoldBg,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (!isManualMode) "લાઈવ GPS નોંધો" else "પોઈન્ટ સેવ કરો",
+                    fontFamily = GujaratiFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {

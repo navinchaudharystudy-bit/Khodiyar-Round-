@@ -772,6 +772,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // --- Editable Home / Naka Checkpoint (Readable & updatable by signed-in staff, synced offline-first) ---
+    match /settings/nakaConfig {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isAuthorizedStaff() &&
+                               optStr(incoming(), 'name', 160) &&
+                               isOptionalNumber(incoming(), 'lat') &&
+                               isOptionalNumber(incoming(), 'lng') &&
+                               optStr(incoming(), 'description', 600) &&
+                               optStr(incoming(), 'updatedBy', 120) &&
+                               isOptionalNumber(incoming(), 'updatedAtMillis') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if false;
+    }
+
     // --- App Help & Feedback Inbox (Any signed-in user can submit; ONLY Super Admin can read/delete) ---
     match /appFeedback/{feedbackId} {
       allow get, list: if isSuperAdmin();

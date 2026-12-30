@@ -212,15 +212,18 @@ fun GirnarLeafletMapView(
     returnLine: GisReturnLine? = null,
     replay: GisReplayOverlay? = null,
     offlineCachingEnabled: Boolean = true,
+    isOnline: Boolean = true,
     onMarkerClick: (String) -> Unit = {},
     onPillarClick: (String) -> Unit = {},
     onMapTap: (Double, Double) -> Unit = { _, _ -> },
+    onMapLongPress: (Double, Double) -> Unit = { _, _ -> },
     onMeasureUpdated: (totalMeters: Double, pointCount: Int) -> Unit = { _, _ -> },
     onMeasureAreaUpdated: (totalMeters: Double, pointCount: Int, areaSqMeters: Double) -> Unit = { _, _, _ -> }
 ) {
     val latestMarkerClick by rememberUpdatedState(onMarkerClick)
     val latestPillarClick by rememberUpdatedState(onPillarClick)
     val latestMapTap by rememberUpdatedState(onMapTap)
+    val latestMapLongPress by rememberUpdatedState(onMapLongPress)
     val latestMeasureUpdated by rememberUpdatedState(onMeasureUpdated)
     val latestMeasureAreaUpdated by rememberUpdatedState(onMeasureAreaUpdated)
     val latestCachingEnabled by rememberUpdatedState(offlineCachingEnabled)
@@ -271,6 +274,14 @@ fun GirnarLeafletMapView(
         }
     }
 
+    LaunchedEffect(isOnline) {
+        controller.webView?.settings?.cacheMode = if (isOnline) {
+            WebSettings.LOAD_DEFAULT
+        } else {
+            WebSettings.LOAD_CACHE_ELSE_NETWORK
+        }
+    }
+
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     DisposableEffect(Unit) {
@@ -318,7 +329,7 @@ fun GirnarLeafletMapView(
                     builtInZoomControls = false
                     displayZoomControls = false
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    cacheMode = WebSettings.LOAD_DEFAULT
+                    cacheMode = if (isOnline) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
                 }
 
                 addJavascriptInterface(object {
@@ -346,6 +357,11 @@ fun GirnarLeafletMapView(
                     @JavascriptInterface
                     fun onMapTap(lat: Double, lng: Double) {
                         post { latestMapTap(lat, lng) }
+                    }
+
+                    @JavascriptInterface
+                    fun onMapLongPress(lat: Double, lng: Double) {
+                        post { latestMapLongPress(lat, lng) }
                     }
 
                     @JavascriptInterface
