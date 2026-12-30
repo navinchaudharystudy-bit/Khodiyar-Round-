@@ -816,5 +816,45 @@ service cloud.firestore {
                        hasValidAuditMetadata(incoming());
       allow delete: if isValidId(docId) && isOwnerOrAdmin();
     }
+
+    // --- Isolated Sarthi AI Collections (Strictly scoped to authenticated user's own UID) ---
+    match /sarthi_ai_chats/{chatId} {
+      allow get, list: if isSignedIn() && resource.data.get('ownerUid', '') == request.auth.uid;
+      allow create: if isValidId(chatId) && isSignedIn() &&
+                       incoming().get('ownerUid', '') == request.auth.uid &&
+                       optStr(incoming(), 'id', 160) &&
+                       optStr(incoming(), 'title', 200) &&
+                       optStr(incoming(), 'categoryId', 80) &&
+                       isOptionalNumber(incoming(), 'createdAtMillis') &&
+                       isOptionalNumber(incoming(), 'updatedAtMillis') &&
+                       isOptionalNumber(incoming(), 'messageCount') &&
+                       optStr(incoming(), 'messagesJson', 800000);
+      allow update: if isValidId(chatId) && isSignedIn() &&
+                       existing().get('ownerUid', '') == request.auth.uid &&
+                       incoming().get('ownerUid', '') == request.auth.uid &&
+                       optStr(incoming(), 'id', 160) &&
+                       optStr(incoming(), 'title', 200) &&
+                       optStr(incoming(), 'categoryId', 80) &&
+                       isOptionalNumber(incoming(), 'createdAtMillis') &&
+                       isOptionalNumber(incoming(), 'updatedAtMillis') &&
+                       isOptionalNumber(incoming(), 'messageCount') &&
+                       optStr(incoming(), 'messagesJson', 800000);
+      allow delete: if isValidId(chatId) && isSignedIn() &&
+                       existing().get('ownerUid', '') == request.auth.uid;
+    }
+
+    match /sarthi_ai_settings/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create, update: if isValidId(userId) && isOwner(userId) &&
+                               incoming().get('userId', userId) == request.auth.uid &&
+                               incoming().get('ownerUid', userId) == request.auth.uid &&
+                               optStr(incoming(), 'selectedProvider', 40) &&
+                               optStr(incoming(), 'language', 16) &&
+                               isOptionalBool(incoming(), 'webSearchDefault') &&
+                               isOptionalBool(incoming(), 'autoSpeakReplies') &&
+                               isOptionalNumber(incoming(), 'updatedAtMillis');
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
   }
 }

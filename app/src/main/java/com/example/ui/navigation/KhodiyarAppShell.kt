@@ -547,6 +547,7 @@ private fun AuthenticatedFieldShell(
     var showGpsCameraOverlay by remember { mutableStateOf(false) }
     var showDigitalFootprintOverlay by remember { mutableStateOf(false) }
     var showRegistersOverlay by remember { mutableStateOf(false) }
+    var showSarthiAiOverlay by remember { mutableStateOf(false) }
     var activeMoreModule by remember { mutableStateOf<MoreModule?>(null) }
 
     fun switchToMainTab(tab: MainTab) {
@@ -560,6 +561,7 @@ private fun AuthenticatedFieldShell(
         showGpsCameraOverlay = false
         showDigitalFootprintOverlay = false
         showRegistersOverlay = false
+        showSarthiAiOverlay = false
         activeMoreModule = null
         currentTab = tab
     }
@@ -575,6 +577,7 @@ private fun AuthenticatedFieldShell(
         showGpsCameraOverlay -> BackHandler { showGpsCameraOverlay = false }
         showDigitalFootprintOverlay -> BackHandler { showDigitalFootprintOverlay = false }
         showRegistersOverlay -> BackHandler { showRegistersOverlay = false }
+        showSarthiAiOverlay -> BackHandler { showSarthiAiOverlay = false }
         currentTab == MainTab.MORE && activeMoreModule != null -> BackHandler { activeMoreModule = null }
         currentTab != MainTab.HOME -> BackHandler { switchToMainTab(MainTab.HOME) }
     }
@@ -609,7 +612,7 @@ private fun AuthenticatedFieldShell(
             ),
             topBar = {},
             bottomBar = {
-                if (!useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
+                if (!useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay && !showSarthiAiOverlay) {
                     NavigationBar(
                         containerColor = Color.White,
                         tonalElevation = 1.dp,
@@ -689,7 +692,7 @@ private fun AuthenticatedFieldShell(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                if (useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
+                if (useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay && !showSarthiAiOverlay) {
                     NavigationRail(containerColor = Color.White) {
                         MainTab.entries.forEach { tab ->
                             val selected = currentTab == tab
@@ -1116,6 +1119,16 @@ private fun AuthenticatedFieldShell(
                             onBack = { showRegistersOverlay = false },
                             onShowMessage = { viewModel.showMessage(it) }
                         )
+                    } else if (showSarthiAiOverlay) {
+                        val todayIsoHint = com.example.util.DateTimeHelper.todayIso()
+                        val todayAttHint = attendance.count { it.date == todayIsoHint && (it.status == "P" || it.status == "OD") }
+                        com.example.ui.sarthi.SarthiAiScreen(
+                            currentUserId = currentUserId,
+                            isLocalMode = isLocalMode,
+                            fieldSummaryHint = "User beat: ${session.assignedBeat.ifBlank { "Khodiyar Round" }}, Today present: $todayAttHint, Wildlife entries: ${wildlife.size}",
+                            onBack = { showSarthiAiOverlay = false },
+                            onShowMessage = { viewModel.showMessage(it) }
+                        )
                     } else {
                         when (currentTab) {
                             MainTab.HOME -> HomeDashboardScreen(
@@ -1184,6 +1197,7 @@ private fun AuthenticatedFieldShell(
                                 unreadNotificationsCount = notifications.count { !it.read },
                                 onQuickGpsCamera = { showGpsCameraOverlay = true },
                                 onQuickRegisters = { showRegistersOverlay = true },
+                                onQuickSarthiAi = { showSarthiAiOverlay = true },
                                 onQuickSos = { showSosOverlay = true },
                                 onShowMessage = { viewModel.showMessage(it) },
                                 lionProfiles = lionProfiles,
@@ -1521,7 +1535,8 @@ private fun AuthenticatedFieldShell(
                     !showSmartMeasureOverlay &&
                     !showGpsCameraOverlay &&
                     !showDigitalFootprintOverlay &&
-                    !showRegistersOverlay
+                    !showRegistersOverlay &&
+                    !showSarthiAiOverlay
                 if (!showGlobalForestHeader) {
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         mainContentBox()

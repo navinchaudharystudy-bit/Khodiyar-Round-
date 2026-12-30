@@ -90,6 +90,7 @@ fun HomeDashboardScreen(
     unreadNotificationsCount: Int = 0,
     onQuickGpsCamera: () -> Unit = {},
     onQuickRegisters: () -> Unit = {},
+    onQuickSarthiAi: () -> Unit = {},
     onQuickSos: () -> Unit,
     onShowMessage: (String) -> Unit,
     lionProfiles: List<LionProfileEntity> = emptyList(),
@@ -815,6 +816,83 @@ fun HomeDashboardScreen(
                         repeat(3 - rowItems.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
+                    }
+                }
+
+                // Isolated Sarthi AI Quick Action Card (official Forest Green & Soft Gold accent)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 68.dp)
+                        .clickable(onClick = onQuickSarthiAi)
+                        .testTag("quick_sarthi_ai"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.2.dp, HeaderRoyalGold.copy(alpha = 0.55f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(HeaderRoyalGold.copy(alpha = 0.16f))
+                                .border(1.dp, HeaderDeepGreen.copy(alpha = 0.18f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            com.example.ui.sarthi.SarthiAiLogo(
+                                size = 28.dp,
+                                strokeColor = HeaderDeepGreen,
+                                accentColor = HeaderRoyalGold,
+                                contentDescriptionText = "Sarthi AI"
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Sarthi AI",
+                                    fontFamily = HeaderEnglishSansFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = HeaderDeepGreen
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = HeaderDeepGreen.copy(alpha = 0.08f)
+                                ) {
+                                    Text(
+                                        text = "AI સહાયક",
+                                        fontFamily = GujaratiFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.sp,
+                                        color = HeaderDeepGreen,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "ગુજરાતી, હિન્દી અને અંગ્રેજીમાં સીધી AI ચેટ, વોઈસ અને દસ્તાવેજ સહાય",
+                                fontFamily = GujaratiFontFamily,
+                                fontSize = 11.5.sp,
+                                color = OfficialCharcoalGreen.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = "Sarthi AI ખોલો",
+                            tint = HeaderDeepGreen
+                        )
                     }
                 }
             }
