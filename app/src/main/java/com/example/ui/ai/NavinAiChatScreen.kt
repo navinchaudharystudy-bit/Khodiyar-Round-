@@ -134,7 +134,10 @@ fun NavinAiChatScreen(
     onSaveReplyToDiary: (String) -> Unit = {},
     onAddTaskFromAgent: (String) -> Unit = {},
     onShowMessage: (String) -> Unit,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    showEmbeddedHeader: Boolean = true,
+    showModeSwitch: Boolean = true,
+    canvasBg: Color = NavinAiCanvasBg
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -369,9 +372,10 @@ fun NavinAiChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NavinAiCanvasBg)
+            .background(canvasBg)
     ) {
-        // 1. Clean Top Header (#0B3624 + 2.dp Royal Gold divider — NO live data stats line!)
+        // 1. Clean Top Header (hidden when embedded under the single unified Navin AI header)
+        if (showEmbeddedHeader) {
         Surface(color = HeaderDeepGreen, modifier = Modifier.fillMaxWidth()) {
             Column {
                 Row(
@@ -534,8 +538,10 @@ fun NavinAiChatScreen(
                 )
             }
         }
+        }
 
-        // 2. Two Large Pill Mode Toggle Buttons ('સામાન્ય ચેટ' | 'સ્માર્ટ એજન્ટ')
+        // 2. Two Large Pill Mode Toggle Buttons (hidden when embedded under the single unified switch)
+        if (showModeSwitch) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -577,13 +583,19 @@ fun NavinAiChatScreen(
                 modifier = Modifier.weight(1f)
             )
         }
+        }
 
         // 3. Strict Single-Line Horizontal Scrollable Quick Chips (Never wraps to 2nd line, zero scrollbar)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 2.dp),
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = if (!showEmbeddedHeader && !showModeSwitch) 10.dp else 2.dp,
+                    bottom = 2.dp
+                ),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -741,8 +753,8 @@ fun NavinAiChatScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(NavinAiCanvasBg)
-                .imePadding()
+                .background(canvasBg)
+                .then(if (showEmbeddedHeader) Modifier.imePadding() else Modifier)
                 .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1144,12 +1156,12 @@ private fun NavinAiCenteredWelcome(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Large gleaming open 3-star Navin AI logo (zero circle, zero border)
+        // Official Forest Green (#1B4332) star logo on soft ivory circle with thin Royal Gold border
         NavinAiLogo(
-            size = 78.dp,
-            primaryColor = HeaderDeepGreen,
-            accentColor = HeaderRoyalGold,
-            glowAlpha = 0.22f,
+            size = 76.dp,
+            primaryColor = NavinAiStarForestGreen,
+            accentColor = NavinAiStarRoyalGold,
+            glowAlpha = 0.18f,
             contentDescription = "Navin AI"
         )
 
@@ -1235,11 +1247,11 @@ private fun NavinAiMessageBubble(
                         .size(24.dp)
                 )
             } else {
-                // Non-circular open 3-star avatar for every Navin AI reply
+                // Official Forest Green star avatar for every Navin AI reply
                 NavinAiLogo(
-                    size = 26.dp,
-                    primaryColor = HeaderDeepGreen,
-                    accentColor = HeaderRoyalGold,
+                    size = 28.dp,
+                    primaryColor = NavinAiStarForestGreen,
+                    accentColor = NavinAiStarRoyalGold,
                     contentDescription = "Navin AI",
                     modifier = Modifier.padding(top = 4.dp, end = 8.dp)
                 )

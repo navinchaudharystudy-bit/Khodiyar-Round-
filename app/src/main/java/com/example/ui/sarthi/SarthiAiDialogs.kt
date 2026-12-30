@@ -404,9 +404,9 @@ fun SarthiVoiceAssistantSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             NavinAiLogo(
-                size = 50.dp,
-                primaryColor = palette.primaryOnDarkSafe,
-                accentColor = palette.accentGold,
+                size = 52.dp,
+                primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
+                accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
                 contentDescription = "Navin AI વોઈસ સહાયક"
             )
             Text(

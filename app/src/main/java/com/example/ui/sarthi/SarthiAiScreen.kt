@@ -93,7 +93,10 @@ fun SarthiAiScreen(
     legacyNavinSessions: List<com.example.ui.ai.NavinAiChatSessionRecord> = emptyList(),
     onSelectLegacyNavinSession: (com.example.ui.ai.NavinAiChatSessionRecord) -> Unit = {},
     onDeleteLegacyNavinSession: (String) -> Unit = {},
-    modeSwitchBar: (@Composable (SarthiPalette) -> Unit)? = null
+    modeSwitchBar: (@Composable (SarthiPalette) -> Unit)? = null,
+    customBody: (@Composable (SarthiPalette) -> Unit)? = null,
+    onCustomBodyBack: (() -> Unit)? = null,
+    onCustomNewChat: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as Application
@@ -117,6 +120,7 @@ fun SarthiAiScreen(
     BackHandler {
         when {
             showHistoryDrawer -> showHistoryDrawer = false
+            customBody != null -> (onCustomBodyBack ?: onBack).invoke()
             state.messages.isNotEmpty() -> vm.startNewChat()
             else -> onBack()
         }
@@ -291,7 +295,8 @@ fun SarthiAiScreen(
                 },
                 onVoiceToggle = { showVoiceSheet = true },
                 onOpenHistory = { showHistoryDrawer = true },
-                onToggleTheme = { vm.toggleDarkMode() }
+                onToggleTheme = { vm.toggleDarkMode() },
+                hasBottomSwitch = modeSwitchBar != null
             )
 
             // Segmented Mode Switch ("સામાન્ય ચેટ" | "સ્માર્ટ એજન્ટ") right below header
@@ -299,6 +304,15 @@ fun SarthiAiScreen(
                 modeSwitchBar(palette)
             }
 
+            if (customBody != null) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    customBody(palette)
+                }
+            } else {
             // ─── 2. Smooth Transition: Welcome State ↔ Interactive Chat State ─
             AnimatedContent(
                 targetState = state.messages.isEmpty(),
@@ -470,6 +484,7 @@ fun SarthiAiScreen(
                     }
                 }
             )
+            }
         }
 
         // ─── 4. Merged Slide-Over Side Chat History Drawer ───────────────────
@@ -479,7 +494,9 @@ fun SarthiAiScreen(
             sessions = state.sessions,
             activeSessionId = state.activeSessionId,
             legacyNavinSessions = legacyNavinSessions,
-            onNewChat = { vm.startNewChat() },
+            onNewChat = {
+                if (onCustomNewChat != null) onCustomNewChat() else vm.startNewChat()
+            },
             onSelectSession = { vm.resumeSession(it) },
             onDeleteSession = { vm.deleteSession(it) },
             onSelectLegacyNavinSession = onSelectLegacyNavinSession,
@@ -501,7 +518,8 @@ private fun SarthiOfficialHeader(
     onSelectLanguage: (SarthiLanguage) -> Unit,
     onVoiceToggle: () -> Unit,
     onOpenHistory: () -> Unit,
-    onToggleTheme: () -> Unit
+    onToggleTheme: () -> Unit,
+    hasBottomSwitch: Boolean = false
 ) {
     // Subtle pulsing green online dot
     val pulseTransition = rememberInfiniteTransition(label = "online_pulse")
@@ -514,7 +532,7 @@ private fun SarthiOfficialHeader(
 
     Surface(
         color = palette.headerSurface,
-        shadowElevation = 2.dp,
+        shadowElevation = if (hasBottomSwitch) 0.dp else 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -536,9 +554,9 @@ private fun SarthiOfficialHeader(
                 }
 
                 com.example.ui.ai.NavinAiLogo(
-                    size = 28.dp,
-                    primaryColor = palette.primaryOnDarkSafe,
-                    accentColor = palette.accentGold,
+                    size = 30.dp,
+                    primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
+                    accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
                     contentDescription = title
                 )
                 Spacer(Modifier.width(7.dp))
@@ -712,22 +730,13 @@ private fun SarthiWelcomeHome(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = palette.cardSurface,
-                border = BorderStroke(1.5.dp, palette.accentGold.copy(alpha = 0.70f)),
-                shadowElevation = 3.dp,
-                modifier = Modifier.size(56.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    com.example.ui.ai.NavinAiLogo(
-                        size = 32.dp,
-                        primaryColor = palette.primaryOnDarkSafe,
-                        accentColor = palette.accentGold,
-                        contentDescription = "Navin AI"
-                    )
-                }
-            }
+            com.example.ui.ai.NavinAiLogo(
+                size = 58.dp,
+                primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
+                accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
+                glowAlpha = 0.16f,
+                contentDescription = "Navin AI"
+            )
 
             Text(
                 text = welcomeHeadline,
@@ -1027,9 +1036,9 @@ private fun SarthiAiResponseCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         com.example.ui.ai.NavinAiLogo(
-                            size = 17.dp,
-                            primaryColor = palette.primaryOnDarkSafe,
-                            accentColor = palette.accentGold,
+                            size = 22.dp,
+                            primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
+                            accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
                             contentDescription = null
                         )
                         Text(

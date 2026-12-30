@@ -625,9 +625,10 @@ private fun AuthenticatedFieldShell(
                                 icon = {
                                     if (isCenterAi) {
                                         NavinAiLogo(
-                                            size = 28.dp,
-                                            primaryColor = if (selected) HeaderDeepGreen else OfficialCharcoalGreen.copy(alpha = 0.72f),
-                                            accentColor = if (selected) HeaderRoyalGold else HeaderRoyalGold.copy(alpha = 0.78f),
+                                            size = 30.dp,
+                                            primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
+                                            accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
+                                            borderColor = if (selected) com.example.ui.ai.NavinAiStarRoyalGold else com.example.ui.ai.NavinAiStarRoyalGold.copy(alpha = 0.72f),
                                             contentDescription = tabLabel
                                         )
                                     } else {
@@ -701,9 +702,10 @@ private fun AuthenticatedFieldShell(
                                 icon = {
                                     if (isCenterAi) {
                                         NavinAiLogo(
-                                            size = 28.dp,
-                                            primaryColor = if (selected) HeaderDeepGreen else OfficialCharcoalGreen.copy(alpha = 0.72f),
-                                            accentColor = if (selected) HeaderRoyalGold else HeaderRoyalGold.copy(alpha = 0.78f),
+                                            size = 30.dp,
+                                            primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
+                                            accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
+                                            borderColor = if (selected) com.example.ui.ai.NavinAiStarRoyalGold else com.example.ui.ai.NavinAiStarRoyalGold.copy(alpha = 0.72f),
                                             contentDescription = tabLabel
                                         )
                                     } else {
