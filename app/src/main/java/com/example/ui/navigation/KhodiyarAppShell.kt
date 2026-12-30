@@ -46,8 +46,8 @@ import com.example.data.remote.GeminiWildlifeAnalyzer
 import com.example.data.repository.ForestRepository
 import com.example.data.repository.LionRepository
 import com.example.data.sync.NetworkMonitor
-import com.example.ui.ai.NavinAiChatScreen
 import com.example.ui.ai.NavinAiLogo
+import com.example.ui.ai.NavinAiUnifiedHub
 import com.example.ui.auth.AuthLoginScreen
 import com.example.ui.auth.RoleSetupScreen
 import com.example.ui.auth.performSignOut
@@ -547,7 +547,6 @@ private fun AuthenticatedFieldShell(
     var showGpsCameraOverlay by remember { mutableStateOf(false) }
     var showDigitalFootprintOverlay by remember { mutableStateOf(false) }
     var showRegistersOverlay by remember { mutableStateOf(false) }
-    var showSarthiAiOverlay by remember { mutableStateOf(false) }
     var activeMoreModule by remember { mutableStateOf<MoreModule?>(null) }
 
     fun switchToMainTab(tab: MainTab) {
@@ -561,7 +560,6 @@ private fun AuthenticatedFieldShell(
         showGpsCameraOverlay = false
         showDigitalFootprintOverlay = false
         showRegistersOverlay = false
-        showSarthiAiOverlay = false
         activeMoreModule = null
         currentTab = tab
     }
@@ -577,7 +575,6 @@ private fun AuthenticatedFieldShell(
         showGpsCameraOverlay -> BackHandler { showGpsCameraOverlay = false }
         showDigitalFootprintOverlay -> BackHandler { showDigitalFootprintOverlay = false }
         showRegistersOverlay -> BackHandler { showRegistersOverlay = false }
-        showSarthiAiOverlay -> BackHandler { showSarthiAiOverlay = false }
         currentTab == MainTab.MORE && activeMoreModule != null -> BackHandler { activeMoreModule = null }
         currentTab != MainTab.HOME -> BackHandler { switchToMainTab(MainTab.HOME) }
     }
@@ -612,7 +609,7 @@ private fun AuthenticatedFieldShell(
             ),
             topBar = {},
             bottomBar = {
-                if (!useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay && !showSarthiAiOverlay) {
+                if (!useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
                     NavigationBar(
                         containerColor = Color.White,
                         tonalElevation = 1.dp,
@@ -692,7 +689,7 @@ private fun AuthenticatedFieldShell(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                if (useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay && !showSarthiAiOverlay) {
+                if (useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
                     NavigationRail(containerColor = Color.White) {
                         MainTab.entries.forEach { tab ->
                             val selected = currentTab == tab
@@ -1119,16 +1116,6 @@ private fun AuthenticatedFieldShell(
                             onBack = { showRegistersOverlay = false },
                             onShowMessage = { viewModel.showMessage(it) }
                         )
-                    } else if (showSarthiAiOverlay) {
-                        val todayIsoHint = com.example.util.DateTimeHelper.todayIso()
-                        val todayAttHint = attendance.count { it.date == todayIsoHint && (it.status == "P" || it.status == "OD") }
-                        com.example.ui.sarthi.SarthiAiScreen(
-                            currentUserId = currentUserId,
-                            isLocalMode = isLocalMode,
-                            fieldSummaryHint = "User beat: ${session.assignedBeat.ifBlank { "Khodiyar Round" }}, Today present: $todayAttHint, Wildlife entries: ${wildlife.size}",
-                            onBack = { showSarthiAiOverlay = false },
-                            onShowMessage = { viewModel.showMessage(it) }
-                        )
                     } else {
                         when (currentTab) {
                             MainTab.HOME -> HomeDashboardScreen(
@@ -1197,7 +1184,6 @@ private fun AuthenticatedFieldShell(
                                 unreadNotificationsCount = notifications.count { !it.read },
                                 onQuickGpsCamera = { showGpsCameraOverlay = true },
                                 onQuickRegisters = { showRegistersOverlay = true },
-                                onQuickSarthiAi = { showSarthiAiOverlay = true },
                                 onQuickSos = { showSosOverlay = true },
                                 onShowMessage = { viewModel.showMessage(it) },
                                 lionProfiles = lionProfiles,
@@ -1242,11 +1228,15 @@ private fun AuthenticatedFieldShell(
                                 val todayIso = com.example.util.DateTimeHelper.todayIso()
                                 val todayAttCount = attendance.count { it.date == todayIso && (it.status == "P" || it.status == "OD") }
                                 val lowWaterCount = waterPoints.count { it.waterLevel == "DRY" || it.waterLevel == "LOW" }
-                                NavinAiChatScreen(
+                                NavinAiUnifiedHub(
+                                    currentUserId = currentUserId,
+                                    isLocalMode = isLocalMode,
                                     session = session,
-                                    messages = navinAiMessages,
-                                    isSending = isNavinAiSending,
+                                    navinAiMessages = navinAiMessages,
+                                    isNavinAiSending = isNavinAiSending,
                                     todayStatsHint = "લાઈવ ડેટા: હાજર $todayAttCount • વન્યજીવ ${wildlife.size} • કુંડ $lowWaterCount",
+                                    fieldSummaryHint = "User beat: ${session.assignedBeat.ifBlank { "Khodiyar Round" }}, Today present: $todayAttCount, Wildlife entries: ${wildlife.size}",
+                                    onBackToHome = { switchToMainTab(MainTab.HOME) },
                                     onSendMessage = { text, photoPath, bitmap, pdfBase64, pdfName ->
                                         viewModel.sendNavinAiMessage(text, photoPath, bitmap, pdfBase64, pdfName)
                                     },
@@ -1535,8 +1525,7 @@ private fun AuthenticatedFieldShell(
                     !showSmartMeasureOverlay &&
                     !showGpsCameraOverlay &&
                     !showDigitalFootprintOverlay &&
-                    !showRegistersOverlay &&
-                    !showSarthiAiOverlay
+                    !showRegistersOverlay
                 if (!showGlobalForestHeader) {
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         mainContentBox()

@@ -312,7 +312,7 @@ class SarthiModelRouter(
                     SseOutcome(
                         succeeded = false,
                         shouldTryNonStreamFallback = true,
-                        errorMessageGu = "Sarthi AI તરફથી ખાલી જવાબ મળ્યો. ફરી પ્રયાસ કરો."
+                        errorMessageGu = "Navin AI તરફથી ખાલી જવાબ મળ્યો. ફરી પ્રયાસ કરો."
                     )
                 } else {
                     SseOutcome(
@@ -358,7 +358,7 @@ class SarthiModelRouter(
                 val text = extractCandidateText(root).trim()
                 val sources = extractGroundingSources(root)
                 if (text.isBlank()) {
-                    SarthiStreamEvent.Error("Sarthi AI તરફથી ખાલી જવાબ મળ્યો. ફરી પ્રયાસ કરો.")
+                    SarthiStreamEvent.Error("Navin AI તરફથી ખાલી જવાબ મળ્યો. ફરી પ્રયાસ કરો.")
                 } else {
                     SarthiStreamEvent.Completed(
                         fullText = text,
@@ -372,7 +372,7 @@ class SarthiModelRouter(
             throw e
         } catch (e: Exception) {
             val safe = AiKeyCryptoHelper.sanitizeErrorMessage(e.localizedMessage)
-            SarthiStreamEvent.Error(safe.ifBlank { "Sarthi AI સાથે સંપર્ક થઈ શક્યો નથી. ઇન્ટરનેટ તપાસો." })
+            SarthiStreamEvent.Error(safe.ifBlank { "Navin AI સાથે સંપર્ક થઈ શક્યો નથી. ઇન્ટરનેટ તપાસો." })
         }
     }
 
@@ -382,7 +382,7 @@ class SarthiModelRouter(
         fieldSummaryHint: String,
         webSearchEnabled: Boolean
     ): String = buildString {
-        appendLine("You are 'Sarthi AI', the official multilingual smart forest and general AI assistant inside the 'Khodiyar Round' app (Gujarat Forest Department, Junagadh Forest Division, Dungar South Range).")
+        appendLine("You are 'Navin AI', the official multilingual smart forest and general AI assistant inside the 'Khodiyar Round' app (Gujarat Forest Department, Junagadh Forest Division, Dungar South Range).")
         appendLine("Primary response language: ${language.labelNative}. ${language.systemLanguageDirective}")
         appendLine("Formatting rules:")
         appendLine("- Be clear, structured, respectful, accurate, and directly helpful.")
@@ -446,12 +446,12 @@ class SarthiModelRouter(
                         )
                     }
                 }
-                SarthiAttachmentKind.DOCX, SarthiAttachmentKind.XLSX, SarthiAttachmentKind.TEXT -> {
+                SarthiAttachmentKind.DOCX, SarthiAttachmentKind.XLSX, SarthiAttachmentKind.TEXT, SarthiAttachmentKind.LOCATION -> {
                     if (!attachment.extractedText.isNullOrBlank()) {
                         userParts.put(
                             JSONObject().put(
                                 "text",
-                                "[જોડેલ ફાઈલ: ${attachment.displayName}]\n${attachment.extractedText.take(28_000)}\n[ફાઈલ સમાપ્ત]"
+                                "[જોડેલ ${attachment.kind.labelGu}: ${attachment.displayName}]\n${attachment.extractedText.take(28_000)}\n[સમાપ્ત]"
                             )
                         )
                     }
@@ -463,6 +463,7 @@ class SarthiModelRouter(
             when (attachment?.kind) {
                 SarthiAttachmentKind.IMAGE -> "આ ફોટાનું વિગતવાર અને ઉપયોગી વિશ્લેષણ આપો."
                 SarthiAttachmentKind.PDF -> "આ PDF દસ્તાવેજનો સ્પષ્ટ સારાંશ અને મુખ્ય મુદ્દાઓ આપો."
+                SarthiAttachmentKind.LOCATION -> "આ GPS લોકેશન (${attachment.displayName}) અંગે ઉપયોગી વન/GIS માહિતી આપો."
                 SarthiAttachmentKind.DOCX, SarthiAttachmentKind.XLSX, SarthiAttachmentKind.TEXT ->
                     "આ જોડેલી ફાઈલ (${attachment.displayName}) નું વિશ્લેષણ અને સારાંશ આપો."
                 else -> "નમસ્તે!"

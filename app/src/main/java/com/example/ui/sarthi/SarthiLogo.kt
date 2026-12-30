@@ -3,6 +3,7 @@ package com.example.ui.sarthi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -17,17 +18,85 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-val SarthiForestGreen = Color(0xFF0B3624)
-val SarthiRoyalGold = Color(0xFFD4AF37)
-val SarthiIvoryBg = Color(0xFFF7F4E8)
-val SarthiSurfaceSoft = Color(0xFFFAF8F2)
-val SarthiBorderNeutral = Color(0xFFE5E7EB)
-val SarthiTextDark = Color(0xFF1A2820)
-val SarthiTextMuted = Color(0xFF4B5C52)
+// Official Government-Grade Sarthi AI Palette
+val SarthiForestGreen = Color(0xFF1B4332)
+val SarthiForestGreenSoft = Color(0xFF2D6A4F)
+val SarthiRoyalGold = Color(0xFFB0892B)
+val SarthiGoldBright = Color(0xFFD4AF37)
+val SarthiIvoryBg = Color(0xFFF6F5F0)
+val SarthiSurfaceSoft = Color(0xFFFAF9F5)
+val SarthiBorderNeutral = Color(0xFFE2E0D8)
+val SarthiTextDark = Color(0xFF18241E)
+val SarthiTextMuted = Color(0xFF526058)
+
+// Dark Mode Slate / Emerald Palette
+val SarthiDarkBg = Color(0xFF0F1F18)
+val SarthiDarkHeader = Color(0xFF12261D)
+val SarthiDarkCard = Color(0xFF162C22)
+val SarthiDarkBorder = Color(0xFF274538)
+val SarthiDarkText = Color(0xFFEFF5F1)
+val SarthiDarkTextMuted = Color(0xFFA8BBB0)
+
+@Immutable
+data class SarthiPalette(
+    val isDark: Boolean,
+    val background: Color,
+    val headerSurface: Color,
+    val cardSurface: Color,
+    val surfaceElevated: Color,
+    val border: Color,
+    val primary: Color,
+    val primaryOnDarkSafe: Color,
+    val accentGold: Color,
+    val textPrimary: Color,
+    val textMuted: Color,
+    val userBubbleBg: Color,
+    val userBubbleText: Color,
+    val chipBg: Color,
+    val statusGreen: Color
+)
+
+fun sarthiPalette(isDark: Boolean): SarthiPalette = if (isDark) {
+    SarthiPalette(
+        isDark = true,
+        background = SarthiDarkBg,
+        headerSurface = SarthiDarkHeader,
+        cardSurface = SarthiDarkCard,
+        surfaceElevated = Color(0xFF1C382B),
+        border = SarthiDarkBorder,
+        primary = SarthiForestGreen,
+        primaryOnDarkSafe = Color(0xFF74C69D),
+        accentGold = SarthiGoldBright,
+        textPrimary = SarthiDarkText,
+        textMuted = SarthiDarkTextMuted,
+        userBubbleBg = Color(0xFF245740),
+        userBubbleText = Color.White,
+        chipBg = Color(0xFF1D382B),
+        statusGreen = Color(0xFF4ADE80)
+    )
+} else {
+    SarthiPalette(
+        isDark = false,
+        background = SarthiIvoryBg,
+        headerSurface = Color.White,
+        cardSurface = Color.White,
+        surfaceElevated = SarthiSurfaceSoft,
+        border = SarthiBorderNeutral,
+        primary = SarthiForestGreen,
+        primaryOnDarkSafe = SarthiForestGreen,
+        accentGold = SarthiRoyalGold,
+        textPrimary = SarthiTextDark,
+        textMuted = SarthiTextMuted,
+        userBubbleBg = SarthiForestGreen,
+        userBubbleText = Color.White,
+        chipBg = Color(0xFFECEAE2),
+        statusGreen = Color(0xFF16A34A)
+    )
+}
 
 /**
  * Custom isolated AI Assistant / Robot outline emblem for Sarthi AI.
- * Uses Forest Green (#0B3624) crisp stroke with Soft Royal Gold (#D4AF37) accents.
+ * Uses Official Forest Green (#1B4332) with Heritage Gold (#B0892B / #D4AF37) accents.
  */
 @Composable
 fun SarthiAiLogo(
@@ -48,7 +117,7 @@ fun SarthiAiLogo(
 
         // Subtle gold glow halo behind robot head
         drawRoundRect(
-            color = accentColor.copy(alpha = 0.22f),
+            color = accentColor.copy(alpha = 0.20f),
             topLeft = Offset(w * 0.16f, h * 0.28f),
             size = Size(w * 0.68f, h * 0.54f),
             cornerRadius = CornerRadius(w * 0.18f, w * 0.18f)
@@ -120,7 +189,7 @@ fun SarthiAiLogo(
             style = Stroke(width = strokeW * 0.82f, cap = StrokeCap.Round)
         )
 
-        // Tiny gold star accent on top-right corner
+        // Small gold star accent on top-right corner
         val sx = w * 0.83f
         val sy = h * 0.18f
         val sr = w * 0.095f

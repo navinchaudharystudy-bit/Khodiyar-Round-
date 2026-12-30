@@ -18,6 +18,7 @@ data class SarthiUiState(
     val activeSessionId: String = UUID.randomUUID().toString(),
     val activeSessionTitle: String = "નવી વાતચીત",
     val activeCategoryId: String = "",
+    val activeCategoryTitle: String = "",
     val activeCategorySpecialization: String = "",
     val messages: List<SarthiMessage> = emptyList(),
     val sessions: List<SarthiChatSession> = emptyList(),
@@ -101,6 +102,50 @@ class SarthiViewModel(
         _uiState.update { it.copy(webSearchEnabled = !it.webSearchEnabled) }
     }
 
+    fun toggleDarkMode() {
+        val next = _uiState.value.settings.copy(darkMode = !_uiState.value.settings.darkMode)
+        _uiState.update { it.copy(settings = next) }
+        viewModelScope.launch { repository.saveSettings(next) }
+    }
+
+    fun setLanguage(language: SarthiLanguage) {
+        val next = _uiState.value.settings.copy(language = language)
+        _uiState.update { it.copy(settings = next) }
+        viewModelScope.launch { repository.saveSettings(next) }
+    }
+
+    fun attachCurrentGpsLocation() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingAttachment = true) }
+            val coord = com.example.util.LocationHelper.getCurrentLocation(app)
+            if (coord == null || (coord.latitude == 0.0 && coord.longitude == 0.0)) {
+                _uiState.update {
+                    it.copy(
+                        isLoadingAttachment = false,
+                        statusNotice = "GPS લોકેશન મળી શક્યું નથી. કૃપા કરીને GPS/લોકેશન ચાલુ કરો."
+                    )
+                }
+            } else {
+                val formatted = coord.formatText()
+                val accText = if (coord.accuracyMeters > 0f) " (±${coord.accuracyMeters.toInt()}m)" else ""
+                val altText = if (coord.altitudeMeters != 0.0) ", ઊંચાઈ: ${coord.altitudeMeters.toInt()}m" else ""
+                val att = SarthiAttachment(
+                    displayName = formatted,
+                    mimeType = "text/plain",
+                    kind = SarthiAttachmentKind.LOCATION,
+                    extractedText = "અક્ષાંશ/રેખાંશ (WGS84): $formatted$accText$altText\nGoogle Maps લિંક: https://maps.google.com/?q=${coord.latitude},${coord.longitude}"
+                )
+                _uiState.update {
+                    it.copy(
+                        pendingAttachment = att,
+                        isLoadingAttachment = false,
+                        statusNotice = "GPS લોકેશન જોડવામાં આવ્યું: $formatted"
+                    )
+                }
+            }
+        }
+    }
+
     fun updateSettings(newSettings: SarthiSettings) {
         _uiState.update {
             it.copy(
@@ -150,6 +195,7 @@ class SarthiViewModel(
                 activeSessionId = UUID.randomUUID().toString(),
                 activeSessionTitle = "નવી વાતચીત",
                 activeCategoryId = "",
+                activeCategoryTitle = "",
                 activeCategorySpecialization = "",
                 messages = emptyList(),
                 pendingAttachment = null,
@@ -162,11 +208,27 @@ class SarthiViewModel(
         _uiState.update {
             it.copy(
                 activeCategoryId = card.id,
+                activeCategoryTitle = card.title,
                 activeCategorySpecialization = card.systemSpecialization
             )
         }
         sendMessage(
             rawText = card.starterPrompt,
+            fieldSummaryHint = fieldSummaryHint
+        )
+    }
+
+    fun openQuickPrompt(promptRow: SarthiQuickPromptRow, fieldSummaryHint: String = "") {
+        val matchedCard = SARTHI_QUICK_CARDS.firstOrNull { it.id == promptRow.categoryId }
+        _uiState.update {
+            it.copy(
+                activeCategoryId = matchedCard?.id.orEmpty(),
+                activeCategoryTitle = matchedCard?.title.orEmpty(),
+                activeCategorySpecialization = matchedCard?.systemSpecialization.orEmpty()
+            )
+        }
+        sendMessage(
+            rawText = promptRow.promptText,
             fieldSummaryHint = fieldSummaryHint
         )
     }
@@ -179,6 +241,7 @@ class SarthiViewModel(
                 activeSessionId = session.id,
                 activeSessionTitle = session.title,
                 activeCategoryId = session.categoryId,
+                activeCategoryTitle = matchedCard?.title.orEmpty(),
                 activeCategorySpecialization = matchedCard?.systemSpecialization.orEmpty(),
                 messages = session.messages,
                 pendingAttachment = null,
@@ -197,6 +260,7 @@ class SarthiViewModel(
                         activeSessionId = UUID.randomUUID().toString(),
                         activeSessionTitle = "નવી વાતચીત",
                         activeCategoryId = "",
+                        activeCategoryTitle = "",
                         activeCategorySpecialization = "",
                         messages = emptyList()
                     )
@@ -268,7 +332,7 @@ class SarthiViewModel(
             (trimmed.ifBlank { attachment?.displayName.orEmpty() })
                 .replace('\n', ' ')
                 .take(44)
-                .ifBlank { "Sarthi AI વાતચીત" }
+                .ifBlank { "Navin AI વાતચીત" }
         } else {
             state.activeSessionTitle
         }

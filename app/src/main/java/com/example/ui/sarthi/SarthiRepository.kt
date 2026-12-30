@@ -60,7 +60,8 @@ class SarthiRepository(
                 selectedProvider = SarthiProvider.fromId(obj.optString("selectedProvider")),
                 language = SarthiLanguage.fromCode(obj.optString("language")),
                 webSearchDefault = obj.optBoolean("webSearchDefault", false),
-                autoSpeakReplies = obj.optBoolean("autoSpeakReplies", false)
+                autoSpeakReplies = obj.optBoolean("autoSpeakReplies", false),
+                darkMode = obj.optBoolean("darkMode", false)
             )
         }.getOrDefault(SarthiSettings())
     }
@@ -71,11 +72,13 @@ class SarthiRepository(
         runCatching {
             val snap = db.collection(SETTINGS_COLLECTION).document(authUid).get().await()
             if (!snap.exists()) return@runCatching null
+            val localDark = loadLocalSettings().darkMode
             val loaded = SarthiSettings(
                 selectedProvider = SarthiProvider.fromId(snap.getString("selectedProvider")),
                 language = SarthiLanguage.fromCode(snap.getString("language")),
                 webSearchDefault = snap.getBoolean("webSearchDefault") ?: false,
-                autoSpeakReplies = snap.getBoolean("autoSpeakReplies") ?: false
+                autoSpeakReplies = snap.getBoolean("autoSpeakReplies") ?: false,
+                darkMode = localDark
             )
             saveLocalSettings(loaded)
             loaded
@@ -90,6 +93,7 @@ class SarthiRepository(
             put("language", settings.language.code)
             put("webSearchDefault", settings.webSearchDefault)
             put("autoSpeakReplies", settings.autoSpeakReplies)
+            put("darkMode", settings.darkMode)
             put("updatedAtMillis", System.currentTimeMillis())
         }
         prefs.edit().putString(settingsKey, obj.toString()).apply()
