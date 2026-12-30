@@ -625,10 +625,7 @@ private fun AuthenticatedFieldShell(
                                 icon = {
                                     if (isCenterAi) {
                                         NavinAiLogo(
-                                            size = 30.dp,
-                                            primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
-                                            accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
-                                            borderColor = if (selected) com.example.ui.ai.NavinAiStarRoyalGold else com.example.ui.ai.NavinAiStarRoyalGold.copy(alpha = 0.72f),
+                                            size = 28.dp,
                                             contentDescription = tabLabel
                                         )
                                     } else {
@@ -651,7 +648,7 @@ private fun AuthenticatedFieldShell(
                                 },
                                 colors = if (isCenterAi) {
                                     NavigationBarItemDefaults.colors(
-                                        indicatorColor = OfficialDeepForestGreen.copy(alpha = 0.10f),
+                                        indicatorColor = Color.Transparent,
                                         selectedTextColor = OfficialDeepForestGreen,
                                         unselectedTextColor = OfficialDeepForestGreen.copy(alpha = 0.85f)
                                     )
@@ -702,10 +699,7 @@ private fun AuthenticatedFieldShell(
                                 icon = {
                                     if (isCenterAi) {
                                         NavinAiLogo(
-                                            size = 30.dp,
-                                            primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
-                                            accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
-                                            borderColor = if (selected) com.example.ui.ai.NavinAiStarRoyalGold else com.example.ui.ai.NavinAiStarRoyalGold.copy(alpha = 0.72f),
+                                            size = 28.dp,
                                             contentDescription = tabLabel
                                         )
                                     } else {

@@ -23,18 +23,18 @@ import com.example.data.preferences.OfficerSession
 import com.example.ui.sarthi.SarthiAiScreen
 import com.example.ui.sarthi.SarthiForestGreen
 import com.example.ui.sarthi.SarthiPalette
-import com.example.ui.sarthi.SarthiRoyalGold
 import com.example.ui.theme.NotoSansGujaratiFontFamily
 
 enum class NavinAiUnifiedTab {
-    GENERAL_CHAT, // સામાન્ય ચેટ (Default)
-    SMART_AGENT   // સ્માર્ટ એજન્ટ (Existing full Navin AI agent suite)
+    SMART_AGENT,  // સ્માર્ટ એજન્ટ (Default active dark green)
+    GENERAL_CHAT  // સામાન્ય ચેટ
 }
 
 /**
  * Single unified entry point for Navin AI with:
- * - ONE clean white top header (shared by both modes, never duplicated)
- * - ONE segmented mode switch directly beneath it ("સામાન્ય ચેટ" | "સ્માર્ટ એજન્ટ")
+ * - ONE clean minimal white top header
+ * - ONE segmented pill toggle directly beneath it ("સ્માર્ટ એજન્ટ" | "સામાન્ય ચેટ")
+ * - Clean minimal centered welcome screen in both modes
  * - Merged chat history drawer preserving BOTH `sarthi_ai_chats` and Smart Agent sessions
  */
 @Composable
@@ -64,17 +64,13 @@ fun NavinAiUnifiedHub(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
-    var activeTab by remember { mutableStateOf(NavinAiUnifiedTab.GENERAL_CHAT) }
+    var activeTab by remember { mutableStateOf(NavinAiUnifiedTab.SMART_AGENT) }
     var legacySessions by remember { mutableStateOf<List<NavinAiChatSessionRecord>>(emptyList()) }
 
     LaunchedEffect(activeTab, navinAiMessages.size) {
         legacySessions = NavinAiChatHistoryStore.loadSessions(context)
     }
 
-    // Keep SarthiAiScreen mounted as the single persistent shell holding:
-    //  1. The single clean white top header
-    //  2. The single segmented mode switch ("સામાન્ય ચેટ" | "સ્માર્ટ એજન્ટ")
-    //  3. The merged History Drawer & Voice sheet
     SarthiAiScreen(
         currentUserId = currentUserId,
         isLocalMode = isLocalMode,
@@ -82,7 +78,7 @@ fun NavinAiUnifiedHub(
         onBack = onBackToHome,
         onShowMessage = onShowMessage,
         headerTitle = "Navin AI",
-        welcomeHeadline = "નમસ્તે! હું Navin AI છું — તમારો સત્તાવાર વન અને AI સહાયક.",
+        welcomeHeadline = "નમસ્તે! હું Navin AI છું",
         legacyNavinSessions = legacySessions,
         onSelectLegacyNavinSession = { record ->
             onRestoreMessages(record.messages)
@@ -116,14 +112,18 @@ fun NavinAiUnifiedHub(
                     onOpenSettings = onOpenSettings,
                     showEmbeddedHeader = false,
                     showModeSwitch = false,
-                    canvasBg = if (palette.isDark) Color(0xFFF6F5F0) else palette.background
+                    canvasBg = if (palette.isDark) Color(0xFFF6F5F0) else palette.background,
+                    onGlobeClick = {
+                        activeTab = NavinAiUnifiedTab.GENERAL_CHAT
+                        onShowMessage("વેબ સર્ચ માટે સામાન્ય ચેટ ખોલાઈ ગઈ છે.")
+                    }
                 )
             }
         } else {
             null
         },
         onCustomBodyBack = {
-            activeTab = NavinAiUnifiedTab.GENERAL_CHAT
+            onBackToHome()
         },
         onCustomNewChat = if (activeTab == NavinAiUnifiedTab.SMART_AGENT) {
             {
@@ -137,9 +137,9 @@ fun NavinAiUnifiedHub(
 }
 
 /**
- * Official single 2-option segmented mode switch:
- *  1. સામાન્ય ચેટ (Forest Green #1B4332 active, white text)
- *  2. સ્માર્ટ એજન્ટ (Thin Heritage Gold #B0892B border, dark green text when inactive)
+ * Clean minimal segmented pill toggle below the header:
+ *  - Left: "સ્માર્ટ એજન્ટ" (active dark forest green #1B4332, white text)
+ *  - Right: "સામાન્ય ચેટ" (soft off-white surface, muted border, dark green text)
  */
 @Composable
 private fun NavinAiModeSegmentedSwitch(
@@ -152,92 +152,93 @@ private fun NavinAiModeSegmentedSwitch(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = palette.background,
+                border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                val generalActive = activeTab == NavinAiUnifiedTab.GENERAL_CHAT
-                val agentActive = activeTab == NavinAiUnifiedTab.SMART_AGENT
-
-                // Option 1: સામાન્ય ચેટ
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (generalActive) SarthiForestGreen else Color.Transparent,
-                    border = BorderStroke(
-                        1.dp,
-                        if (generalActive) SarthiForestGreen else SarthiRoyalGold
-                    ),
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectTab(NavinAiUnifiedTab.GENERAL_CHAT) }
-                        .testTag("navin_mode_general_chat")
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    val agentActive = activeTab == NavinAiUnifiedTab.SMART_AGENT
+                    val generalActive = activeTab == NavinAiUnifiedTab.GENERAL_CHAT
+
+                    // Option 1: સ્માર્ટ એજન્ટ
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (agentActive) SarthiForestGreen else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onSelectTab(NavinAiUnifiedTab.SMART_AGENT) }
+                            .testTag("navin_mode_smart_agent")
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ChatBubbleOutline,
-                            contentDescription = null,
-                            tint = if (generalActive) Color.White else palette.primaryOnDarkSafe,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "સામાન્ય ચેટ",
-                            fontFamily = NotoSansGujaratiFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = if (generalActive) Color.White else palette.primaryOnDarkSafe,
-                            maxLines = 1
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = if (agentActive) Color.White else palette.primaryOnDarkSafe,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "સ્માર્ટ એજન્ટ",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = if (agentActive) Color.White else palette.primaryOnDarkSafe,
+                                maxLines = 1
+                            )
+                        }
                     }
-                }
 
-                // Option 2: સ્માર્ટ એજન્ટ
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (agentActive) SarthiForestGreen else Color.Transparent,
-                    border = BorderStroke(
-                        1.dp,
-                        if (agentActive) SarthiForestGreen else SarthiRoyalGold
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectTab(NavinAiUnifiedTab.SMART_AGENT) }
-                        .testTag("navin_mode_smart_agent")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    // Option 2: સામાન્ય ચેટ
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (generalActive) SarthiForestGreen else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onSelectTab(NavinAiUnifiedTab.GENERAL_CHAT) }
+                            .testTag("navin_mode_general_chat")
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = null,
-                            tint = if (agentActive) SarthiRoyalGold else palette.primaryOnDarkSafe,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "સ્માર્ટ એજન્ટ",
-                            fontFamily = NotoSansGujaratiFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = if (agentActive) Color.White else palette.primaryOnDarkSafe,
-                            maxLines = 1
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ChatBubbleOutline,
+                                contentDescription = null,
+                                tint = if (generalActive) Color.White else palette.primaryOnDarkSafe,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "સામાન્ય ચેટ",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = if (generalActive) Color.White else palette.primaryOnDarkSafe,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
-            HorizontalDivider(thickness = 0.8.dp, color = palette.border)
+            HorizontalDivider(thickness = 0.75.dp, color = palette.border.copy(alpha = 0.65f))
         }
     }
 }

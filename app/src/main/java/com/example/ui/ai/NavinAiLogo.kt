@@ -4,11 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -17,24 +16,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 val NavinAiStarForestGreen = Color(0xFF1B4332)
-val NavinAiStarRoyalGold = Color(0xFFB0892B)
-val NavinAiStarIvoryBg = Color(0xFFFAF9F4)
+val NavinAiStarRoyalGold = Color(0xFF9C8436)
+val NavinAiMintPillBg = Color(0xFFDCECE3)
 
 /**
  * Shared official Navin AI emblem:
- * Forest Green (#1B4332) three-star Sparkles mark centered inside a soft white/ivory
- * circular background (#FAF9F4) with a thin Royal Gold (#B0892B) border.
+ * A clean light mint-green rounded pill background (#DCECE3) containing three
+ * dark forest-green (#1B4332) 4-point sparkle stars. No circle or gold border.
  */
 @Composable
 fun NavinAiLogo(
     size: Dp = 32.dp,
     primaryColor: Color = NavinAiStarForestGreen,
     @Suppress("UNUSED_PARAMETER") accentColor: Color = NavinAiStarRoyalGold,
-    glowAlpha: Float = 0f,
+    @Suppress("UNUSED_PARAMETER") glowAlpha: Float = 0f,
     contentDescription: String? = "Navin AI",
     modifier: Modifier = Modifier,
-    badgeColor: Color = NavinAiStarIvoryBg,
-    borderColor: Color = NavinAiStarRoyalGold
+    badgeColor: Color = NavinAiMintPillBg,
+    @Suppress("UNUSED_PARAMETER") borderColor: Color = Color.Transparent
 ) {
     val semanticsModifier = if (contentDescription != null) {
         modifier.semantics {
@@ -45,96 +44,63 @@ fun NavinAiLogo(
         modifier
     }
 
-    Canvas(modifier = semanticsModifier.size(size)) {
+    val pillWidth = size * 1.48f
+    val pillHeight = size
+
+    Canvas(modifier = semanticsModifier.size(width = pillWidth, height = pillHeight)) {
         val w = this.size.width
         val h = this.size.height
-        val minDim = minOf(w, h)
-        val center = Offset(w / 2f, h / 2f)
-        val strokePx = (minDim * 0.048f).coerceIn(1.dp.toPx(), 2.dp.toPx())
-        val radius = (minDim - strokePx) / 2f
 
-        // Optional subtle radial glow behind the circular badge (for welcome hero)
-        if (glowAlpha > 0f) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        borderColor.copy(alpha = glowAlpha),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = minDim * 0.56f
-                ),
-                radius = minDim * 0.56f,
-                center = center
-            )
-        }
-
-        // Soft white/ivory circular background
-        drawCircle(
+        // Light mint-green rounded pill background (no circle, no border)
+        drawRoundRect(
             color = badgeColor,
-            radius = radius,
-            center = center
+            size = Size(w, h),
+            cornerRadius = CornerRadius(h / 2f, h / 2f)
         )
 
-        // Thin Royal Gold border (#B0892B)
-        drawCircle(
-            color = borderColor,
-            radius = radius,
-            center = center,
-            style = Stroke(width = strokePx)
-        )
-
-        // Forest Green (#1B4332) star color (always keeps crisp contrast inside ivory circle)
+        // Always keep crisp dark forest-green stars inside the mint-green pill
         val starColor = primaryColor.takeIf { it != Color.White } ?: NavinAiStarForestGreen
 
-        // Scale stars comfortably inside the circular badge
-        val innerScale = 0.68f
-        val left = (w - minDim * innerScale) / 2f
-        val top = (h - minDim * innerScale) / 2f
-        val sw = minDim * innerScale
-        val sh = minDim * innerScale
-
-        // 1. Primary large 4-pointed star
+        // 1. Primary large 4-point sparkle star (left-center)
         drawPath(
             path = createFourPointStarPath(
-                cx = left + sw * 0.44f,
-                cy = top + sh * 0.54f,
-                outerRadiusX = sw * 0.36f,
-                outerRadiusY = sh * 0.40f,
-                innerFactor = 0.24f
+                cx = w * 0.42f,
+                cy = h * 0.54f,
+                outerRadiusX = h * 0.28f,
+                outerRadiusY = h * 0.30f,
+                innerFactor = 0.26f
             ),
             color = starColor
         )
 
-        // 2. Medium top-right accent 4-pointed star
+        // 2. Medium top-right 4-point sparkle star
         drawPath(
             path = createFourPointStarPath(
-                cx = left + sw * 0.79f,
-                cy = top + sh * 0.26f,
-                outerRadiusX = sw * 0.16f,
-                outerRadiusY = sh * 0.18f,
-                innerFactor = 0.25f
+                cx = w * 0.67f,
+                cy = h * 0.33f,
+                outerRadiusX = h * 0.14f,
+                outerRadiusY = h * 0.15f,
+                innerFactor = 0.27f
             ),
-            color = starColor.copy(alpha = 0.90f)
+            color = starColor
         )
 
-        // 3. Small bottom-right sparkle star
+        // 3. Small bottom-right 4-point sparkle star
         drawPath(
             path = createFourPointStarPath(
-                cx = left + sw * 0.78f,
-                cy = top + sh * 0.74f,
-                outerRadiusX = sw * 0.105f,
-                outerRadiusY = sh * 0.115f,
-                innerFactor = 0.26f
+                cx = w * 0.66f,
+                cy = h * 0.69f,
+                outerRadiusX = h * 0.095f,
+                outerRadiusY = h * 0.105f,
+                innerFactor = 0.28f
             ),
-            color = starColor.copy(alpha = 0.78f)
+            color = starColor
         )
     }
 }
 
 /**
- * Convenience preset for dark forest-green headers and buttons:
- * uses the same crisp Forest Green (#1B4332) star inside a soft ivory circle with thin Royal Gold border.
+ * Convenience preset for dark backgrounds using the exact same uniform mint-green pill logo.
  */
 @Composable
 fun NavinAiLogoOnDark(
@@ -145,7 +111,6 @@ fun NavinAiLogoOnDark(
     NavinAiLogo(
         size = size,
         primaryColor = NavinAiStarForestGreen,
-        accentColor = NavinAiStarRoyalGold,
         contentDescription = contentDescription,
         modifier = modifier
     )
@@ -161,11 +126,11 @@ private fun createFourPointStarPath(
     val ix = outerRadiusX * innerFactor
     val iy = outerRadiusY * innerFactor
     return Path().apply {
-        moveTo(cx, cy - outerRadiusY) // Top tip
-        quadraticTo(cx + ix * 0.35f, cy - iy * 0.35f, cx + outerRadiusX, cy) // Right tip
-        quadraticTo(cx + ix * 0.35f, cy + iy * 0.35f, cx, cy + outerRadiusY) // Bottom tip
-        quadraticTo(cx - ix * 0.35f, cy + iy * 0.35f, cx - outerRadiusX, cy) // Left tip
-        quadraticTo(cx - ix * 0.35f, cy - iy * 0.35f, cx, cy - outerRadiusY) // Back to top
+        moveTo(cx, cy - outerRadiusY)
+        quadraticTo(cx + ix * 0.35f, cy - iy * 0.35f, cx + outerRadiusX, cy)
+        quadraticTo(cx + ix * 0.35f, cy + iy * 0.35f, cx, cy + outerRadiusY)
+        quadraticTo(cx - ix * 0.35f, cy + iy * 0.35f, cx - outerRadiusX, cy)
+        quadraticTo(cx - ix * 0.35f, cy - iy * 0.35f, cx, cy - outerRadiusY)
         close()
     }
 }

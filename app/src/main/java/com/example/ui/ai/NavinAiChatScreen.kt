@@ -137,7 +137,8 @@ fun NavinAiChatScreen(
     onOpenSettings: () -> Unit = {},
     showEmbeddedHeader: Boolean = true,
     showModeSwitch: Boolean = true,
-    canvasBg: Color = NavinAiCanvasBg
+    canvasBg: Color = NavinAiCanvasBg,
+    onGlobeClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -585,17 +586,13 @@ fun NavinAiChatScreen(
         }
         }
 
-        // 3. Strict Single-Line Horizontal Scrollable Quick Chips (Never wraps to 2nd line, zero scrollbar)
+        // 3. Quick Chips (hidden when embedded in the clean minimal Navin AI screen)
+        if (showEmbeddedHeader || showModeSwitch) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = if (!showEmbeddedHeader && !showModeSwitch) 10.dp else 2.dp,
-                    bottom = 2.dp
-                ),
+                .padding(horizontal = 12.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -636,6 +633,7 @@ fun NavinAiChatScreen(
                     }
                 }
             }
+        }
         }
 
         // 4. Messages Area OR Centered Clean Welcome Screen
@@ -906,9 +904,9 @@ fun NavinAiChatScreen(
                     ) {
                         if (inputText.isEmpty()) {
                             Text(
-                                text = "ગુજરાતીમાં બોલો અથવા પૂછો...",
-                                fontFamily = GujaratiFontFamily,
-                                fontSize = 14.sp,
+                                text = "ગુજરાતી, હિન્દી કે અંગ્રેજીમાં પૂછો...",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontSize = 13.5.sp,
                                 color = Color(0xFF94A3B8),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -918,7 +916,7 @@ fun NavinAiChatScreen(
                             value = inputText,
                             onValueChange = { inputText = it },
                             textStyle = TextStyle(
-                                fontFamily = GujaratiFontFamily,
+                                fontFamily = NotoSansGujaratiFontFamily,
                                 fontSize = 14.sp,
                                 color = HeaderDeepGreen,
                                 lineHeight = 20.sp
@@ -933,31 +931,55 @@ fun NavinAiChatScreen(
                         )
                     }
 
-                    // Right Voice Mic Button
+                    // Globe Web Search Icon
+                    if (onGlobeClick != null) {
+                        IconButton(
+                            onClick = onGlobeClick,
+                            enabled = !isSending,
+                            modifier = Modifier.testTag("navin_ai_globe_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Language,
+                                contentDescription = "વેબ સર્ચ",
+                                tint = Color(0xFF64748B),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    // Golden Voice Mic Button
                     IconButton(
                         onClick = { launchGujaratiVoice() },
                         enabled = !isSending,
                         modifier = Modifier.testTag("navin_ai_voice_btn")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Mic,
-                            contentDescription = "ગુજરાતીમાં બોલીને પૂછો",
-                            tint = HeaderDeepGreen,
-                            modifier = Modifier.size(21.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFC8A03B).copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Mic,
+                                contentDescription = "ગુજરાતીમાં બોલીને પૂછો",
+                                tint = Color(0xFFB0892B),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
 
-                    // Round Send Button inside pill
+                    // Round Dark Forest Green Send Button
                     val canSend = !isSending && (inputText.isNotBlank() || attachedBitmap != null || !attachedPdfBase64.isNullOrBlank())
                     FilledIconButton(
                         onClick = { submitCurrentMessage() },
                         enabled = canSend,
                         shape = CircleShape,
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = HeaderDeepGreen,
-                            contentColor = HeroPillGoldBg,
-                            disabledContainerColor = Color(0xFFE2E8F0),
-                            disabledContentColor = Color(0xFF94A3B8)
+                            containerColor = NavinAiStarForestGreen,
+                            contentColor = Color.White,
+                            disabledContainerColor = NavinAiStarForestGreen.copy(alpha = 0.55f),
+                            disabledContentColor = Color.White.copy(alpha = 0.9f)
                         ),
                         modifier = Modifier.testTag("navin_ai_send_btn")
                     ) {
@@ -1146,8 +1168,8 @@ private fun ModeTogglePill(
 
 @Composable
 private fun NavinAiCenteredWelcome(
-    officerName: String,
-    onGenerateDailyReport: () -> Unit
+    @Suppress("UNUSED_PARAMETER") officerName: String,
+    @Suppress("UNUSED_PARAMETER") onGenerateDailyReport: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1156,60 +1178,31 @@ private fun NavinAiCenteredWelcome(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Official Forest Green (#1B4332) star logo on soft ivory circle with thin Royal Gold border
         NavinAiLogo(
-            size = 76.dp,
-            primaryColor = NavinAiStarForestGreen,
-            accentColor = NavinAiStarRoyalGold,
-            glowAlpha = 0.18f,
+            size = 56.dp,
             contentDescription = "Navin AI"
         )
 
         Spacer(Modifier.height(2.dp))
 
         Text(
-            text = "નમસ્તે $officerName! હું Navin AI છું",
-            fontFamily = GujaratiFontFamily,
-            fontSize = 20.sp,
+            text = "નમસ્તે! હું Navin AI છું",
+            fontFamily = NotoSansGujaratiFontFamily,
+            fontSize = 21.sp,
             fontWeight = FontWeight.Bold,
-            color = HeaderDeepGreen,
+            color = NavinAiStarForestGreen,
             textAlign = TextAlign.Center,
             lineHeight = 29.sp
         )
 
         Text(
-            text = "ગુજરાત વન કાયદા (IFA 1927, WPA 1972, BNS/BNSS/BSA 2023), સત્તાવાર રિપોર્ટ ડ્રાફ્ટિંગ અને ફિલ્ડ કામગીરીમાં તમારો સત્તાવાર સહાયક.",
-            fontFamily = GujaratiFontFamily,
-            fontSize = 13.5.sp,
-            color = NavinAiMutedText,
-            textAlign = TextAlign.Center,
-            lineHeight = 21.sp
+            text = "આપનો ડિજિટલ સહાયક",
+            fontFamily = NotoSansGujaratiFontFamily,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xFF9C8436),
+            textAlign = TextAlign.Center
         )
-
-        Spacer(Modifier.height(6.dp))
-
-        Button(
-            onClick = onGenerateDailyReport,
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = HeaderDeepGreen,
-                contentColor = Color.White
-            ),
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("navin_ai_welcome_report_btn")
-        ) {
-            NavinAiLogoOnDark(size = 18.dp, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "આજનો દૈનિક રિપોર્ટ બનાવો",
-                fontFamily = GujaratiFontFamily,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
     }
 }
 

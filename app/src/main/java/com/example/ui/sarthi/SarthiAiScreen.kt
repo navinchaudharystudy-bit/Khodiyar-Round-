@@ -89,7 +89,7 @@ fun SarthiAiScreen(
     onBack: () -> Unit,
     onShowMessage: (String) -> Unit,
     headerTitle: String = "Navin AI",
-    welcomeHeadline: String = "નમસ્તે! હું Navin AI છું — તમારો સત્તાવાર વન અને AI સહાયક.",
+    welcomeHeadline: String = "નમસ્તે! હું Navin AI છું",
     legacyNavinSessions: List<com.example.ui.ai.NavinAiChatSessionRecord> = emptyList(),
     onSelectLegacyNavinSession: (com.example.ui.ai.NavinAiChatSessionRecord) -> Unit = {},
     onDeleteLegacyNavinSession: (String) -> Unit = {},
@@ -554,40 +554,26 @@ private fun SarthiOfficialHeader(
                 }
 
                 com.example.ui.ai.NavinAiLogo(
-                    size = 30.dp,
-                    primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
-                    accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
+                    size = 28.dp,
                     contentDescription = title
                 )
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(9.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = title,
-                            fontFamily = HeaderEnglishSansFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.5.sp,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .alpha(pulseAlpha)
-                                .clip(CircleShape)
-                                .background(palette.statusGreen)
-                        )
-                    }
                     Text(
-                        text = "ગુજરાત વન વિભાગ • AI સહાયક",
+                        text = title,
+                        fontFamily = HeaderEnglishSansFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "આપનો ડિજિટલ સહાયક",
                         fontFamily = NotoSansGujaratiFontFamily,
-                        fontSize = 10.sp,
-                        color = palette.textMuted,
+                        fontSize = 11.sp,
+                        color = Color(0xFF9C8436),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -682,21 +668,10 @@ private fun SarthiOfficialHeader(
                         modifier = Modifier.size(21.dp)
                     )
                 }
-
-                // 4. Dark/Light theme toggle
-                IconButton(
-                    onClick = onToggleTheme,
-                    modifier = Modifier.testTag("sarthi_header_theme_btn")
-                ) {
-                    Icon(
-                        imageVector = if (palette.isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                        contentDescription = if (palette.isDark) "લાઈટ મોડ" else "ડાર્ક મોડ",
-                        tint = if (palette.isDark) palette.accentGold else palette.primaryOnDarkSafe,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
-            HorizontalDivider(thickness = 1.dp, color = palette.accentGold.copy(alpha = 0.35f))
+            if (!hasBottomSwitch) {
+                HorizontalDivider(thickness = 0.75.dp, color = palette.border.copy(alpha = 0.65f))
+            }
         }
     }
 }
@@ -705,249 +680,41 @@ private fun SarthiOfficialHeader(
 private fun SarthiWelcomeHome(
     palette: SarthiPalette,
     welcomeHeadline: String,
-    onModuleClick: (SarthiQuickCard) -> Unit,
-    onQuickPromptClick: (SarthiQuickPromptRow) -> Unit
+    @Suppress("UNUSED_PARAMETER") onModuleClick: (SarthiQuickCard) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onQuickPromptClick: (SarthiQuickPromptRow) -> Unit
 ) {
-    val rowState = rememberLazyListState()
-    val snapBehavior = rememberSnapFlingBehavior(lazyListState = rowState)
-    val activeDotIndex by remember {
-        derivedStateOf { rowState.firstVisibleItemIndex.coerceIn(0, SARTHI_QUICK_CARDS.lastIndex) }
-    }
-
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center
     ) {
-        // Minimal Official Welcome Hero Section
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 14.dp, bottom = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             com.example.ui.ai.NavinAiLogo(
-                size = 58.dp,
-                primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
-                accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
-                glowAlpha = 0.16f,
+                size = 56.dp,
                 contentDescription = "Navin AI"
             )
-
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = welcomeHeadline,
                 fontFamily = NotoSansGujaratiFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
-                lineHeight = 24.5.sp,
-                color = palette.textPrimary,
+                fontSize = 21.sp,
+                lineHeight = 29.sp,
+                color = palette.primaryOnDarkSafe,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "નીચેનામાંથી વિષય પસંદ કરો અથવા સીધો પ્રશ્ન લખો / બોલો.",
+                text = "આપનો ડિજિટલ સહાયક",
                 fontFamily = NotoSansGujaratiFontFamily,
-                fontSize = 12.5.sp,
-                color = palette.textMuted,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                color = Color(0xFF9C8436),
                 textAlign = TextAlign.Center
             )
-
-            // Subtle Heritage Gold divider line (#B0892B)
-            Box(
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .width(72.dp)
-                    .height(2.5.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(palette.accentGold)
-            )
-        }
-
-        // Single-Row Horizontal Scrollable Strip of 8 Core Modules
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "મુખ્ય વિષયો (8 મોડ્યુલ)",
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = palette.primaryOnDarkSafe
-                )
-                Text(
-                    text = "સ્વાઇપ કરો →",
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 11.sp,
-                    color = palette.textMuted
-                )
-            }
-
-            LazyRow(
-                state = rowState,
-                flingBehavior = snapBehavior,
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("sarthi_modules_horizontal_strip")
-            ) {
-                items(SARTHI_QUICK_CARDS, key = { it.id }) { card ->
-                    val topBarColor = if (card.accentIsGold) palette.accentGold else palette.primaryOnDarkSafe
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = palette.cardSurface,
-                        border = BorderStroke(1.dp, palette.border),
-                        shadowElevation = if (palette.isDark) 0.dp else 2.dp,
-                        modifier = Modifier
-                            .width(150.dp)
-                            .height(126.dp)
-                            .clickable { onModuleClick(card) }
-                            .testTag("sarthi_quick_card_${card.id}")
-                    ) {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            // Top thin gold/green accent bar
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.5.dp)
-                                    .background(topBarColor)
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(topBarColor.copy(alpha = if (palette.isDark) 0.18f else 0.12f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = card.icon,
-                                        contentDescription = card.title,
-                                        tint = topBarColor,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        text = card.title,
-                                        fontFamily = NotoSansGujaratiFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 16.sp,
-                                        color = palette.textPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = card.subtitle,
-                                        fontFamily = NotoSansGujaratiFontFamily,
-                                        fontSize = 10.sp,
-                                        color = palette.textMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Minimal horizontal scroll indicator dots
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SARTHI_QUICK_CARDS.indices.forEach { idx ->
-                    val active = idx == activeDotIndex
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 3.dp)
-                            .height(5.dp)
-                            .width(if (active) 16.dp else 5.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (active) palette.accentGold
-                                else palette.textMuted.copy(alpha = 0.28f)
-                            )
-                    )
-                }
-            }
-        }
-
-        // Quick Official Prompts ("ઝડપી પ્રશ્નો") — 3 full-width rows with chevron
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "ઝડપી પ્રશ્નો",
-                fontFamily = NotoSansGujaratiFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = palette.primaryOnDarkSafe
-            )
-            SARTHI_QUICK_PROMPTS.forEach { row ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.cardSurface,
-                    border = BorderStroke(1.dp, palette.border),
-                    shadowElevation = if (palette.isDark) 0.dp else 1.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .clickable { onQuickPromptClick(row) }
-                        .testTag("sarthi_${row.id}")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(palette.accentGold)
-                        )
-                        Text(
-                            text = row.promptText,
-                            fontFamily = NotoSansGujaratiFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            color = palette.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.ChevronRight,
-                            contentDescription = null,
-                            tint = palette.accentGold,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -1036,9 +803,7 @@ private fun SarthiAiResponseCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         com.example.ui.ai.NavinAiLogo(
-                            size = 22.dp,
-                            primaryColor = com.example.ui.ai.NavinAiStarForestGreen,
-                            accentColor = com.example.ui.ai.NavinAiStarRoyalGold,
+                            size = 20.dp,
                             contentDescription = null
                         )
                         Text(
@@ -1435,23 +1200,26 @@ private fun SarthiFloatingComposer(
                     }
                 }
 
-                // Voice Mic button with subtle pulsing animation when recording
+                // Golden Voice Mic button
                 IconButton(
                     onClick = onMicClick,
                     modifier = Modifier.testTag("sarthi_mic_button")
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(34.dp)
                             .scale(if (isVoiceRecording) micScale else 1f)
                             .clip(CircleShape)
-                            .background(if (isVoiceRecording) Color(0xFFDC2626).copy(alpha = 0.16f) else Color.Transparent),
+                            .background(
+                                if (isVoiceRecording) Color(0xFFDC2626).copy(alpha = 0.16f)
+                                else Color(0xFFC8A03B).copy(alpha = 0.18f)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isVoiceRecording) Icons.Filled.Mic else Icons.Outlined.Mic,
                             contentDescription = "અવાજથી લખો",
-                            tint = if (isVoiceRecording) Color(0xFFDC2626) else palette.primaryOnDarkSafe,
+                            tint = if (isVoiceRecording) Color(0xFFDC2626) else Color(0xFFB0892B),
                             modifier = Modifier.size(20.dp)
                         )
                     }
