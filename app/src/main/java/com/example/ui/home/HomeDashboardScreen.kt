@@ -818,62 +818,6 @@ fun HomeDashboardScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onQuickRegisters)
-                    .testTag("quick_registers_hub_card"),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = HeaderDeepGreen),
-                border = BorderStroke(1.2.dp, Color(0xFFD4AF37)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFD4AF37).copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.FolderCopy,
-                            contentDescription = "રજિસ્ટર",
-                            tint = Color(0xFFEBD17E),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "રજિસ્ટર",
-                            fontFamily = GujaratiFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.5.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "હદબાણ • રેસ્ક્યુ • મારણ • વન્યપ્રાણી અવલોકન • કસ્ટમ",
-                            fontFamily = GujaratiFontFamily,
-                            fontSize = 11.sp,
-                            color = Color(0xFFEBD17E),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Filled.ChevronRight,
-                        contentDescription = "ખોલો",
-                        tint = Color(0xFFEBD17E)
-                    )
-                }
-            }
             }
         }
 
