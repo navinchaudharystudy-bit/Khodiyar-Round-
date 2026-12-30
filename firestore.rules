@@ -332,8 +332,12 @@ service cloud.firestore {
              isOptionalString(data, 'module', 120) &&
              isOptionalString(data, 'actorName', 160) &&
              isOptionalString(data, 'actorRole', 120) &&
+             isOptionalString(data, 'changedBy', 160) &&
+             isOptionalString(data, 'targetRole', 80) &&
+             isOptionalString(data, 'targetUid', 160) &&
              isOptionalString(data, 'summary', 2000) &&
              isOptionalString(data, 'dateTime', 60) &&
+             isOptionalNumber(data, 'createdAtMillis') &&
              hasValidAuditMetadata(data);
     }
 
@@ -713,13 +717,22 @@ service cloud.firestore {
       allow delete: if isValidId(obsId) && isOwnerOrAdmin();
     }
 
-    // --- 5-Level RBAC User Access & Verification Queue ---
+    // --- Strict RBAC User Access, Verification Queue & Account Removal ---
     match /app_user_access/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdminOrForester());
-      allow list: if isAdminOrForester();
-      allow create, update: if isValidId(userId) && isSignedIn() && (
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(userId) && isSignedIn() && (
         isSuperAdmin() || (
           isOwner(userId) &&
+          incoming().get('verificationStatus', 'pending') == 'pending' &&
+          incoming().get('accessLevel', 'pending') == 'pending' &&
+          hasValidAuditMetadata(incoming())
+        )
+      );
+      allow update: if isValidId(userId) && isSignedIn() && (
+        isSuperAdmin() || (
+          isOwner(userId) &&
+          !(existing().get('verificationStatus', '') in ['removed', 'blocked']) &&
           incoming().get('verificationStatus', 'pending') == 'pending' &&
           incoming().get('accessLevel', 'pending') == 'pending' &&
           hasValidAuditMetadata(incoming())

@@ -7,6 +7,7 @@ import com.example.data.model.RolePasswordPolicy
 import com.example.data.model.RoleSubOption
 import com.example.data.remote.FirebaseSafeAccess
 import com.example.data.remote.SafeFirestoreWrite
+import com.example.data.remote.SecurityAuditLogger
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -270,8 +271,14 @@ class RolePasswordRepository(
     suspend fun updateRolePassword(
         actorLevel: AccessLevel,
         targetLevel: AccessLevel,
-        newPin: String
+        newPin: String,
+        changedBy: String = actorLevel.gujaratiTitle
     ): Result<Unit> {
+        if (targetLevel == AccessLevel.SUPER_ADMIN && actorLevel != AccessLevel.SUPER_ADMIN) {
+            return Result.failure(
+                IllegalAccessException(RolePasswordPolicy.ERR_CANNOT_CHANGE_SUPER_ADMIN_PIN)
+            )
+        }
         if (!RolePasswordPolicy.canChangePasswordOf(actorLevel, targetLevel)) {
             return Result.failure(
                 IllegalAccessException("તમને '${targetLevel.gujaratiTitle}' નો પાસવર્ડ બદલવાનો અધિકાર નથી.")
@@ -297,9 +304,10 @@ class RolePasswordRepository(
         val db = firestoreOrNull() ?: return Result.success(Unit)
         val payload = hashMapOf<String, Any?>(
             targetLevel.wireKey to newHash,
+            "updatedBy" to changedBy.trim().ifBlank { actorLevel.gujaratiTitle }.take(120),
             "updatedAtMillis" to System.currentTimeMillis()
         )
-        return SafeFirestoreWrite.safeFirestoreWrite(
+        val res = SafeFirestoreWrite.safeFirestoreWrite(
             context = context,
             db = db,
             collection = RolePasswordPolicy.SETTINGS_COLLECTION,
@@ -310,6 +318,17 @@ class RolePasswordRepository(
             useMerge = true,
             includeOwnerUidOnMerge = false
         )
+        if (res.isSuccess) {
+            SecurityAuditLogger.logEvent(
+                context = context,
+                action = "PASSWORD_CHANGE",
+                actorLevel = actorLevel,
+                changedBy = changedBy,
+                targetRole = targetLevel.wireKey,
+                summary = "'${targetLevel.gujaratiTitle}' નો પાસવર્ડ (PIN) બદલવામાં આવ્યો."
+            )
+        }
+        return res
     }
 
     /**
@@ -320,7 +339,8 @@ class RolePasswordRepository(
         parentLevel: AccessLevel,
         optionId: String?,
         label: String,
-        pin: String?
+        pin: String?,
+        changedBy: String = actorLevel.gujaratiTitle
     ): Result<DynamicRoleConfig> {
         if (!RolePasswordPolicy.canManagePasswords(actorLevel)) {
             return Result.failure(IllegalAccessException("ફક્ત સુપર એડમિન, અધિકારી અથવા વનપાલ જ આ ફેરફાર કરી શકે છે."))
@@ -381,6 +401,7 @@ class RolePasswordRepository(
         }
         val payload = hashMapOf<String, Any?>(
             fieldName to encodeSubOptionsJson(currentList),
+            "updatedBy" to changedBy.trim().ifBlank { actorLevel.gujaratiTitle }.take(120),
             "updatedAtMillis" to System.currentTimeMillis()
         )
         val writeRes = SafeFirestoreWrite.safeFirestoreWrite(
@@ -394,6 +415,21 @@ class RolePasswordRepository(
             useMerge = true,
             includeOwnerUidOnMerge = false
         )
+        if (writeRes.isSuccess) {
+            val actDesc = if (existingIdx >= 0) {
+                if (cleanPin.isNotEmpty()) "નામ અને PIN બદલ્યા" else "નામ સુધાર્યું"
+            } else {
+                "નવો ઓપ્શન ઉમેર્યો"
+            }
+            SecurityAuditLogger.logEvent(
+                context = context,
+                action = "SUB_OPTION_UPDATE",
+                actorLevel = actorLevel,
+                changedBy = changedBy,
+                targetRole = parentLevel.wireKey,
+                summary = "${parentLevel.gujaratiTitle} → '$cleanLabel' ($actDesc)."
+            )
+        }
         return writeRes.map { updatedConfig }
     }
 
@@ -403,7 +439,8 @@ class RolePasswordRepository(
     suspend fun deleteSubOption(
         actorLevel: AccessLevel,
         parentLevel: AccessLevel,
-        optionId: String
+        optionId: String,
+        changedBy: String = actorLevel.gujaratiTitle
     ): Result<DynamicRoleConfig> {
         if (!RolePasswordPolicy.canManagePasswords(actorLevel)) {
             return Result.failure(IllegalAccessException("ફક્ત સુપર એડમિન, અધિકારી અથવા વનપાલ જ આ ફેરફાર કરી શકે છે."))
@@ -413,6 +450,7 @@ class RolePasswordRepository(
         if (currentList.size <= 1) {
             return Result.failure(IllegalArgumentException("ઓછામાં ઓછો 1 ઓપ્શન રાખવો ફરજિયાત છે."))
         }
+        val removedLabel = currentList.firstOrNull { it.id == optionId }?.label.orEmpty()
         val nextList = currentList.filterNot { it.id == optionId }
         val updatedConfig = if (parentLevel == AccessLevel.STAFF) {
             currentConfig.copy(vanrakshakOptions = nextList)
@@ -429,6 +467,7 @@ class RolePasswordRepository(
         }
         val payload = hashMapOf<String, Any?>(
             fieldName to encodeSubOptionsJson(nextList),
+            "updatedBy" to changedBy.trim().ifBlank { actorLevel.gujaratiTitle }.take(120),
             "updatedAtMillis" to System.currentTimeMillis()
         )
         val writeRes = SafeFirestoreWrite.safeFirestoreWrite(
@@ -442,6 +481,16 @@ class RolePasswordRepository(
             useMerge = true,
             includeOwnerUidOnMerge = false
         )
+        if (writeRes.isSuccess) {
+            SecurityAuditLogger.logEvent(
+                context = context,
+                action = "SUB_OPTION_DELETE",
+                actorLevel = actorLevel,
+                changedBy = changedBy,
+                targetRole = parentLevel.wireKey,
+                summary = "${parentLevel.gujaratiTitle} → '$removedLabel' ઓપ્શન દૂર કર્યો."
+            )
+        }
         return writeRes.map { updatedConfig }
     }
 
@@ -450,7 +499,8 @@ class RolePasswordRepository(
      */
     suspend fun updateHodoOptions(
         actorLevel: AccessLevel,
-        options: List<String>
+        options: List<String>,
+        changedBy: String = actorLevel.gujaratiTitle
     ): Result<DynamicRoleConfig> {
         if (!RolePasswordPolicy.canManagePasswords(actorLevel)) {
             return Result.failure(IllegalAccessException("ફક્ત સુપર એડમિન, અધિકારી અથવા વનપાલ જ હોદો યાદી બદલી શકે છે."))
@@ -465,6 +515,7 @@ class RolePasswordRepository(
         val db = firestoreOrNull() ?: return Result.success(updatedConfig)
         val payload = hashMapOf<String, Any?>(
             RolePasswordPolicy.FIELD_HODO_OPTIONS_JSON to encodeStringListJson(cleaned),
+            "updatedBy" to changedBy.trim().ifBlank { actorLevel.gujaratiTitle }.take(120),
             "updatedAtMillis" to System.currentTimeMillis()
         )
         val writeRes = SafeFirestoreWrite.safeFirestoreWrite(
@@ -478,6 +529,15 @@ class RolePasswordRepository(
             useMerge = true,
             includeOwnerUidOnMerge = false
         )
+        if (writeRes.isSuccess) {
+            SecurityAuditLogger.logEvent(
+                context = context,
+                action = "HODO_UPDATE",
+                actorLevel = actorLevel,
+                changedBy = changedBy,
+                summary = "'હોદો' ડ્રોપડાઉન યાદી અપડેટ કરી (${cleaned.size} ઓપ્શન્સ)."
+            )
+        }
         return writeRes.map { updatedConfig }
     }
 

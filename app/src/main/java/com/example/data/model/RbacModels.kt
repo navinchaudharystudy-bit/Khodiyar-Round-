@@ -193,6 +193,9 @@ object RolePasswordPolicy {
             else -> false
         }
     }
+
+    const val ERR_CANNOT_CHANGE_SUPER_ADMIN_PIN = "તમને સુપર એડમિનનો પાસવર્ડ બદલવાની સત્તા નથી."
+    const val ERR_ONLY_SUPER_ADMIN_CAN_REMOVE = "ફક્ત સુપર એડમિન જ એકાઉન્ટ દૂર કરી શકે છે."
 }
 
 data class AccessPermissions(
@@ -214,13 +217,21 @@ data class UserAccessRecord(
     val verificationStatus: String = STATUS_PENDING,
     val mobileNumber: String = "",
     val assignedBeat: String = "દુબડી બીટ",
+    val designation: String = "",
     val remarks: String = "",
+    val lastLoginAtMillis: Long = 0L,
     val updatedAtMillis: Long = System.currentTimeMillis()
 ) {
+    val isRemovedOrBlocked: Boolean
+        get() = verificationStatus.equals(STATUS_REMOVED, ignoreCase = true) ||
+            verificationStatus.equals(STATUS_BLOCKED, ignoreCase = true)
+
     companion object {
         const val STATUS_PENDING = "pending"
         const val STATUS_APPROVED = "approved"
         const val STATUS_REJECTED = "rejected"
+        const val STATUS_REMOVED = "removed"
+        const val STATUS_BLOCKED = "blocked"
     }
 }
 

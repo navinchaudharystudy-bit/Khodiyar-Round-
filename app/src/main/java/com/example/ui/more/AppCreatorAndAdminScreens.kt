@@ -748,10 +748,12 @@ fun PendingVerificationScreen(
     onChangeRoleRequest: () -> Unit,
     onSignOut: () -> Unit
 ) {
-    val isRejected = verificationStatus.equals(UserAccessRecord.STATUS_REJECTED, ignoreCase = true)
+    val isRemovedOrBlocked = verificationStatus.equals(UserAccessRecord.STATUS_REMOVED, ignoreCase = true) ||
+        verificationStatus.equals(UserAccessRecord.STATUS_BLOCKED, ignoreCase = true)
+    val isRejected = verificationStatus.equals(UserAccessRecord.STATUS_REJECTED, ignoreCase = true) || isRemovedOrBlocked
 
     Scaffold(
-        containerColor = RbacCreamBg,
+        containerColor = Color(0xFFF7F4E8),
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
         Box(
@@ -796,7 +798,11 @@ fun PendingVerificationScreen(
                     }
 
                     Text(
-                        text = if (isRejected) "અરજી નામંજૂર કરવામાં આવી છે" else "વેરિફિકેશન પ્રક્રિયા ચાલુ છે",
+                        text = when {
+                            isRemovedOrBlocked -> "એકાઉન્ટ દૂર / બ્લોક કરવામાં આવ્યું છે"
+                            isRejected -> "અરજી નામંજૂર કરવામાં આવી છે"
+                            else -> "વેરિફિકેશન પ્રક્રિયા ચાલુ છે"
+                        },
                         fontFamily = GujaratiFontFamily,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -805,7 +811,11 @@ fun PendingVerificationScreen(
                     )
 
                     Text(
-                        text = "તમારું ખાતું સુપર એડમિનના વેરિફિકેશન માટે બાકી છે. મંજૂરી મળ્યા બાદ જ ડેટા દેખાશે.",
+                        text = if (isRemovedOrBlocked) {
+                            "સુપર એડમિન દ્વારા તમારો એક્સેસ બંધ કરવામાં આવ્યો છે. વધુ માહિતી માટે સુપર એડમિનનો સંપર્ક કરો."
+                        } else {
+                            "તમારું ખાતું સુપર એડમિનના વેરિફિકેશન માટે બાકી છે. મંજૂરી મળ્યા બાદ જ ડેટા દેખાશે."
+                        },
                         fontFamily = GujaratiFontFamily,
                         fontSize = 14.sp,
                         lineHeight = 22.sp,
@@ -944,36 +954,41 @@ fun UserManagementAdminScreen(
     users: List<UserAccessRecord>,
     onApproveUser: (uid: String, level: AccessLevel, remarks: String) -> Unit,
     onRejectUser: (uid: String, remarks: String) -> Unit,
+    onRemoveUser: ((uid: String, email: String, displayName: String, remarks: String) -> Unit)? = null,
     onOpenPasswordManagement: (() -> Unit)? = null
 ) {
     if (!isSuperAdmin) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(RbacCreamBg)
+                .background(Color(0xFFF7F4E8))
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
             EmptyFieldState(
                 icon = Icons.Filled.Lock,
                 title = "ફક્ત સુપર એડમિન માટે",
-                subtitle = "યુઝર મંજૂરી અને રોલ બદલવાના અધિકાર ફક્ત સુપર એડમિન ($SUPER_ADMIN_DISPLAY_NAME) પાસે છે."
+                subtitle = "એકાઉન્ટ મેનેજમેન્ટ અને એકાઉન્ટ દૂર (Remove) કરવાના અધિકાર ફક્ત સુપર એડમિન ($SUPER_ADMIN_DISPLAY_NAME) પાસે છે."
             )
         }
         return
     }
 
-    var filterTab by remember { mutableIntStateOf(0) } // 0 = Pending, 1 = Approved, 2 = All
+    var filterTab by remember { mutableIntStateOf(0) } // 0 = લોગિન/મંજૂર, 1 = બાકી, 2 = દૂર કરેલ, 3 = બધા
     var actionTarget by remember { mutableStateOf<UserAccessRecord?>(null) }
-    var actionMode by remember { mutableStateOf("APPROVE") } // "APPROVE" | "REJECT"
+    var actionMode by remember { mutableStateOf("APPROVE") } // "APPROVE" | "REJECT" | "REMOVE"
 
-    val pendingCount = remember(users) { users.count { it.verificationStatus == UserAccessRecord.STATUS_PENDING } }
     val approvedCount = remember(users) { users.count { it.verificationStatus == UserAccessRecord.STATUS_APPROVED } }
+    val pendingCount = remember(users) { users.count { it.verificationStatus == UserAccessRecord.STATUS_PENDING } }
+    val removedCount = remember(users) {
+        users.count { it.isRemovedOrBlocked || it.verificationStatus == UserAccessRecord.STATUS_REJECTED }
+    }
 
     val filtered = remember(users, filterTab) {
         when (filterTab) {
-            0 -> users.filter { it.verificationStatus == UserAccessRecord.STATUS_PENDING }
-            1 -> users.filter { it.verificationStatus == UserAccessRecord.STATUS_APPROVED }
+            0 -> users.filter { it.verificationStatus == UserAccessRecord.STATUS_APPROVED }
+            1 -> users.filter { it.verificationStatus == UserAccessRecord.STATUS_PENDING }
+            2 -> users.filter { it.isRemovedOrBlocked || it.verificationStatus == UserAccessRecord.STATUS_REJECTED }
             else -> users
         }
     }
@@ -981,70 +996,83 @@ fun UserManagementAdminScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(RbacCreamBg)
+            .background(Color(0xFFF7F4E8))
     ) {
-        // Header strip
+        // Header strip (Forest Green #0B3624 + Royal Gold #D4AF37)
         Surface(color = RbacDeepGreen, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "યુઝર મેનેજમેન્ટ & 5-લેવલ RBAC",
-                        fontFamily = GujaratiFontFamily,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "બાકી: $pendingCount • મંજૂર: $approvedCount • કુલ: ${users.size}",
-                        fontFamily = GujaratiFontFamily,
-                        fontSize = 12.sp,
-                        color = RbacGoldSoft
-                    )
-                }
-                if (onOpenPasswordManagement != null) {
-                    OutlinedButton(
-                        onClick = onOpenPasswordManagement,
-                        border = BorderStroke(1.dp, RbacGoldBorder),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("admin_open_password_mgmt_btn")
-                    ) {
-                        Icon(Icons.Filled.Key, contentDescription = null, tint = RbacGoldSoft, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "પાસવર્ડ",
+                            text = "લોગિન એકાઉન્ટ મેનેજમેન્ટ",
+                            fontFamily = GujaratiFontFamily,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "લોગિન: $approvedCount • બાકી: $pendingCount • દૂર કરેલ: $removedCount",
                             fontFamily = GujaratiFontFamily,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
                             color = RbacGoldSoft
                         )
                     }
+                    if (onOpenPasswordManagement != null) {
+                        OutlinedButton(
+                            onClick = onOpenPasswordManagement,
+                            border = BorderStroke(1.dp, RbacGoldBorder),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_open_password_mgmt_btn")
+                        ) {
+                            Icon(Icons.Filled.Key, contentDescription = null, tint = RbacGoldSoft, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "પાસવર્ડ",
+                                fontFamily = GujaratiFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = RbacGoldSoft
+                            )
+                        }
+                    }
                 }
+                Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(RbacGoldBorder))
             }
         }
 
-        TabRow(selectedTabIndex = filterTab) {
+        ScrollableTabRow(
+            selectedTabIndex = filterTab,
+            containerColor = Color.White,
+            contentColor = RbacDeepGreen,
+            edgePadding = 8.dp
+        ) {
             Tab(
                 selected = filterTab == 0,
                 onClick = { filterTab = 0 },
-                text = { Text("બાકી ($pendingCount)", fontFamily = GujaratiFontFamily, maxLines = 1) }
+                text = { Text("લોગિન ($approvedCount)", fontFamily = GujaratiFontFamily, maxLines = 1) }
             )
             Tab(
                 selected = filterTab == 1,
                 onClick = { filterTab = 1 },
-                text = { Text("મંજૂર ($approvedCount)", fontFamily = GujaratiFontFamily, maxLines = 1) }
+                text = { Text("બાકી ($pendingCount)", fontFamily = GujaratiFontFamily, maxLines = 1) }
             )
             Tab(
                 selected = filterTab == 2,
                 onClick = { filterTab = 2 },
+                text = { Text("દૂર કરેલ ($removedCount)", fontFamily = GujaratiFontFamily, maxLines = 1) }
+            )
+            Tab(
+                selected = filterTab == 3,
+                onClick = { filterTab = 3 },
                 text = { Text("બધા (${users.size})", fontFamily = GujaratiFontFamily, maxLines = 1) }
             )
         }
@@ -1058,27 +1086,35 @@ fun UserManagementAdminScreen(
                 item {
                     EmptyFieldState(
                         icon = Icons.Filled.ManageAccounts,
-                        title = if (filterTab == 0) "કોઈ બાકી વિનંતી નથી" else "કોઈ યુઝર રેકોર્ડ નથી",
-                        subtitle = "જ્યારે નવા Gmail યુઝર લોગિન કરીને ભૂમિકા પસંદ કરશે, ત્યારે તે અહીં દેખાશે."
+                        title = when (filterTab) {
+                            0 -> "હાલમાં કોઈ લોગિન એકાઉન્ટ નથી"
+                            1 -> "કોઈ બાકી વિનંતી નથી"
+                            2 -> "કોઈ દૂર/બ્લોક કરેલ એકાઉન્ટ નથી"
+                            else -> "કોઈ યુઝર રેકોર્ડ નથી"
+                        },
+                        subtitle = "જ્યારે યુઝર લોગિન કરીને ભૂમિકા પસંદ કરશે, ત્યારે તે અહીં દેખાશે."
                     )
                 }
             } else {
                 items(filtered, key = { it.uid }) { user ->
                     val isCreatorRow = RbacPolicy.isSuperAdminEmail(user.email)
-                    val statusColor = when (user.verificationStatus) {
-                        UserAccessRecord.STATUS_APPROVED -> RbacSuccessGreen
-                        UserAccessRecord.STATUS_REJECTED -> RbacDangerRed
+                    val statusColor = when {
+                        user.verificationStatus == UserAccessRecord.STATUS_APPROVED -> RbacSuccessGreen
+                        user.isRemovedOrBlocked || user.verificationStatus == UserAccessRecord.STATUS_REJECTED -> RbacDangerRed
                         else -> RbacAmber
                     }
-                    val statusText = when (user.verificationStatus) {
-                        UserAccessRecord.STATUS_APPROVED -> "મંજૂર"
-                        UserAccessRecord.STATUS_REJECTED -> "નામંજૂર"
+                    val statusText = when {
+                        user.verificationStatus == UserAccessRecord.STATUS_APPROVED -> "સક્રિય / લોગિન"
+                        user.verificationStatus == UserAccessRecord.STATUS_REMOVED -> "દૂર કરેલ"
+                        user.verificationStatus == UserAccessRecord.STATUS_BLOCKED -> "બ્લોક"
+                        user.verificationStatus == UserAccessRecord.STATUS_REJECTED -> "નામંજૂર"
                         else -> "બાકી"
                     }
-                    val dateStr = remember(user.updatedAtMillis) {
-                        if (user.updatedAtMillis > 0L) {
+                    val loginMillis = maxOf(user.lastLoginAtMillis, user.updatedAtMillis)
+                    val dateStr = remember(loginMillis) {
+                        if (loginMillis > 0L) {
                             runCatching {
-                                SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(user.updatedAtMillis))
+                                SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(loginMillis))
                             }.getOrDefault("")
                         } else ""
                     }
@@ -1088,7 +1124,7 @@ fun UserManagementAdminScreen(
                         color = Color.White,
                         border = BorderStroke(
                             1.dp,
-                            if (isCreatorRow) RbacGoldBorder else RbacCardBorder
+                            if (isCreatorRow) RbacGoldBorder else Color(0xFFD6CEB2)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1110,7 +1146,7 @@ fun UserManagementAdminScreen(
                                         color = RbacDeepGreen
                                     )
                                     Text(
-                                        text = user.email,
+                                        text = user.email.ifBlank { "—" },
                                         fontFamily = HeaderEnglishSansFamily,
                                         fontSize = 12.sp,
                                         color = RbacSlateMuted
@@ -1124,7 +1160,7 @@ fun UserManagementAdminScreen(
                                     Text(
                                         text = statusText,
                                         fontFamily = GujaratiFontFamily,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = statusColor,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -1137,25 +1173,27 @@ fun UserManagementAdminScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "માંગેલ રોલ: ${user.requestedRole.shortLabel}",
-                                    fontFamily = GujaratiFontFamily,
-                                    fontSize = 12.sp,
-                                    color = Color(0xFF334155)
-                                )
-                                Text(
-                                    text = "હાલનો: ${user.accessLevel.shortLabel}",
+                                    text = "ભૂમિકા: ${user.accessLevel.shortLabel}",
                                     fontFamily = GujaratiFontFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = RbacDeepGreen
                                 )
+                                if (user.designation.isNotBlank()) {
+                                    Text(
+                                        text = "હોદો: ${user.designation}",
+                                        fontFamily = GujaratiFontFamily,
+                                        fontSize = 12.sp,
+                                        color = Color(0xFF334155)
+                                    )
+                                }
                             }
 
                             if (user.assignedBeat.isNotBlank() || dateStr.isNotBlank()) {
                                 Text(
                                     text = listOfNotNull(
-                                        user.assignedBeat.takeIf { it.isNotBlank() },
-                                        dateStr.takeIf { it.isNotBlank() }
+                                        user.assignedBeat.takeIf { it.isNotBlank() }?.let { "બીટ/પોસ્ટ: $it" },
+                                        dateStr.takeIf { it.isNotBlank() }?.let { "છેલ્લો લોગિન: $it" }
                                     ).joinToString(" • "),
                                     fontFamily = GujaratiFontFamily,
                                     fontSize = 11.5.sp,
@@ -1190,35 +1228,40 @@ fun UserManagementAdminScreen(
                                             .testTag("approve_user_${user.uid}")
                                     ) {
                                         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = RbacGoldSoft, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(5.dp))
+                                        Spacer(Modifier.width(4.dp))
                                         Text(
                                             text = if (user.verificationStatus == UserAccessRecord.STATUS_APPROVED) "રોલ બદલો" else "મંજૂર કરો",
                                             fontFamily = GujaratiFontFamily,
                                             fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp,
                                             maxLines = 1
                                         )
                                     }
-                                    OutlinedButton(
-                                        onClick = {
-                                            actionTarget = user
-                                            actionMode = "REJECT"
-                                        },
-                                        border = BorderStroke(1.dp, RbacDangerRed.copy(alpha = 0.6f)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("reject_user_${user.uid}")
-                                    ) {
-                                        Icon(Icons.Filled.Block, contentDescription = null, tint = RbacDangerRed, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = "નામંજૂર",
-                                            fontFamily = GujaratiFontFamily,
-                                            color = RbacDangerRed,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1
-                                        )
+                                    if (onRemoveUser != null && !user.isRemovedOrBlocked) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                actionTarget = user
+                                                actionMode = "REMOVE"
+                                            },
+                                            border = BorderStroke(1.2.dp, RbacDangerRed.copy(alpha = 0.75f)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .weight(1.25f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("remove_user_${user.uid}")
+                                        ) {
+                                            Icon(Icons.Filled.Close, contentDescription = null, tint = RbacDangerRed, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "× એકાઉન્ટ દૂર કરો",
+                                                fontFamily = GujaratiFontFamily,
+                                                color = RbacDangerRed,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1244,14 +1287,19 @@ fun UserManagementAdminScreen(
             }
             mutableStateOf(base)
         }
-        var remarkText by remember(target) { mutableStateOf(target.remarks) }
+        var remarkText by remember(target, actionMode) { mutableStateOf(if (actionMode == "REMOVE") "" else target.remarks) }
 
         AlertDialog(
             onDismissRequest = { actionTarget = null },
             shape = RoundedCornerShape(16.dp),
+            containerColor = Color.White,
             title = {
                 Text(
-                    text = if (actionMode == "APPROVE") "મંજૂર કરો / રોલ નક્કી કરો" else "અરજી નામંજૂર કરો",
+                    text = when (actionMode) {
+                        "APPROVE" -> "મંજૂર કરો / રોલ નક્કી કરો"
+                        "REMOVE" -> "એકાઉન્ટ દૂર કરો (Remove Account)"
+                        else -> "અરજી નામંજૂર કરો"
+                    },
                     fontFamily = GujaratiFontFamily,
                     fontWeight = FontWeight.Bold,
                     color = if (actionMode == "APPROVE") RbacDeepGreen else RbacDangerRed
@@ -1260,11 +1308,20 @@ fun UserManagementAdminScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "${target.displayName} (${target.email})",
+                        text = "${target.displayName.ifBlank { "યુઝર" }} (${target.email})",
                         fontFamily = GujaratiFontFamily,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = RbacDeepGreen
                     )
+                    if (actionMode == "REMOVE") {
+                        Text(
+                            text = "આ એકાઉન્ટનો એક્સેસ તરત જ બંધ થઈ જશે, Firestore માં તેનું સ્ટેટસ 'removed' થશે અને તે યુઝર ઓટો-લોગઆઉટ થઈ જશે.",
+                            fontFamily = GujaratiFontFamily,
+                            fontSize = 12.5.sp,
+                            color = RbacDangerRed
+                        )
+                    }
                     if (actionMode == "APPROVE") {
                         Text(
                             text = "નવો રોલ પસંદ કરો:",
@@ -1277,7 +1334,7 @@ fun UserManagementAdminScreen(
                             val sel = chosenRole == lvl
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (sel) RbacDeepGreen else RbacCreamBg,
+                                color = if (sel) RbacDeepGreen else Color(0xFFF7F4E8),
                                 border = BorderStroke(1.dp, if (sel) RbacGoldBorder else RbacCardBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1308,7 +1365,12 @@ fun UserManagementAdminScreen(
                     OutlinedTextField(
                         value = remarkText,
                         onValueChange = { remarkText = it },
-                        label = { Text("નોંધ / રિમાર્ક (વૈકલ્પિક)", fontFamily = GujaratiFontFamily) },
+                        label = {
+                            Text(
+                                text = if (actionMode == "REMOVE") "દૂર કરવાનું કારણ (વૈકલ્પિક)" else "નોંધ / રિમાર્ક (વૈકલ્પિક)",
+                                fontFamily = GujaratiFontFamily
+                            )
+                        },
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1317,20 +1379,24 @@ fun UserManagementAdminScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (actionMode == "APPROVE") {
-                            onApproveUser(target.uid, chosenRole, remarkText.trim())
-                        } else {
-                            onRejectUser(target.uid, remarkText.trim())
+                        when (actionMode) {
+                            "APPROVE" -> onApproveUser(target.uid, chosenRole, remarkText.trim())
+                            "REMOVE" -> onRemoveUser?.invoke(target.uid, target.email, target.displayName, remarkText.trim())
+                            else -> onRejectUser(target.uid, remarkText.trim())
                         }
                         actionTarget = null
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (actionMode == "APPROVE") RbacDeepGreen else RbacDangerRed
                     ),
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_user_action_btn")
                 ) {
                     Text(
-                        text = if (actionMode == "APPROVE") "મંજૂર & સાચવો" else "નામંજૂર કરો",
+                        text = when (actionMode) {
+                            "APPROVE" -> "મંજૂર & સાચવો"
+                            "REMOVE" -> "હા, દૂર કરો"
+                            else -> "નામંજૂર કરો"
+                        },
                         fontFamily = GujaratiFontFamily,
                         fontWeight = FontWeight.Bold
                     )

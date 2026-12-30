@@ -350,11 +350,13 @@ private fun AuthenticatedFieldShell(
             session.accessLevel
         } else null
         val cloudLevel = when {
+            myAccessRecord?.isRemovedOrBlocked == true && !isSuperAdminEmail -> AccessLevel.PENDING.wireKey
             myAccessRecord?.verificationStatus == UserAccessRecord.STATUS_APPROVED -> myAccessRecord?.accessLevel?.wireKey
             localApprovedLevel != null -> localApprovedLevel
             else -> session.accessLevel
         }
         val cloudStatus = when {
+            myAccessRecord?.isRemovedOrBlocked == true && !isSuperAdminEmail -> myAccessRecord?.verificationStatus ?: UserAccessRecord.STATUS_REMOVED
             myAccessRecord?.verificationStatus == UserAccessRecord.STATUS_APPROVED -> UserAccessRecord.STATUS_APPROVED
             myAccessRecord?.verificationStatus == UserAccessRecord.STATUS_REJECTED -> UserAccessRecord.STATUS_REJECTED
             localApprovedLevel != null -> UserAccessRecord.STATUS_APPROVED
@@ -376,13 +378,17 @@ private fun AuthenticatedFieldShell(
         }
     }
 
-    // Listen to current user's approval record in real time (Gmail login)
+    // Listen to current user's approval record in real time (auto-logout immediately if removed/blocked)
     LaunchedEffect(currentUserId, isLocalMode) {
         if (!isLocalMode && currentUserId.isNotBlank()) {
             accessRepo.observeMyAccessRecord(currentUserId).collect { rec ->
                 if (rec != null) {
                     myAccessRecord = rec
-                    if (rec.verificationStatus == UserAccessRecord.STATUS_APPROVED) {
+                    if (rec.isRemovedOrBlocked && !isSuperAdminEmail) {
+                        sessionPrefs.updateAccessStatus(AccessLevel.PENDING, rec.verificationStatus)
+                        viewModel.showMessage("તમારું એકાઉન્ટ સુપર એડમિન દ્વારા દૂર / બ્લોક કરવામાં આવ્યું છે.")
+                        handleSignOut()
+                    } else if (rec.verificationStatus == UserAccessRecord.STATUS_APPROVED) {
                         sessionPrefs.updateAccessStatus(rec.accessLevel, rec.verificationStatus)
                     } else if (rec.verificationStatus == UserAccessRecord.STATUS_REJECTED && !isSuperAdminEmail) {
                         sessionPrefs.updateAccessStatus(AccessLevel.PENDING, rec.verificationStatus)
@@ -431,6 +437,8 @@ private fun AuthenticatedFieldShell(
                         verificationStatus = targetStatus,
                         mobileNumber = mobile,
                         assignedBeat = beat,
+                        designation = mappedRole.gujaratiTitle,
+                        lastLoginAtMillis = System.currentTimeMillis(),
                         updatedAtMillis = System.currentTimeMillis()
                     )
                     // Persist access profile locally first (PIN already verified!)
@@ -1412,16 +1420,47 @@ private fun AuthenticatedFieldShell(
                                 accessUsers = allAccessUsers,
                                 onApproveUser = { uid, level, remarks ->
                                     scope.launch {
-                                        val res = accessRepo.updateUserAccess(uid, level, UserAccessRecord.STATUS_APPROVED, remarks)
+                                        val actorName = session.displayName.ifBlank { effectiveAccessLevel.gujaratiTitle }
+                                        val res = accessRepo.updateUserAccess(
+                                            targetUid = uid,
+                                            newLevel = level,
+                                            newStatus = UserAccessRecord.STATUS_APPROVED,
+                                            remarks = remarks,
+                                            actorLevel = effectiveAccessLevel,
+                                            changedBy = actorName
+                                        )
                                         if (res.isSuccess) viewModel.showMessage("યુઝર મંજૂર કરીને રોલ અપડેટ કર્યો છે.")
                                         else viewModel.showMessage("અપડેટમાં ભૂલ: ${res.exceptionOrNull()?.localizedMessage ?: "ઓફલાઈન"}")
                                     }
                                 },
                                 onRejectUser = { uid, remarks ->
                                     scope.launch {
-                                        val res = accessRepo.updateUserAccess(uid, AccessLevel.PENDING, UserAccessRecord.STATUS_REJECTED, remarks)
+                                        val actorName = session.displayName.ifBlank { effectiveAccessLevel.gujaratiTitle }
+                                        val res = accessRepo.updateUserAccess(
+                                            targetUid = uid,
+                                            newLevel = AccessLevel.PENDING,
+                                            newStatus = UserAccessRecord.STATUS_REJECTED,
+                                            remarks = remarks,
+                                            actorLevel = effectiveAccessLevel,
+                                            changedBy = actorName
+                                        )
                                         if (res.isSuccess) viewModel.showMessage("યુઝર અરજી નામંજૂર કરવામાં આવી છે.")
                                         else viewModel.showMessage("અપડેટમાં ભૂલ: ${res.exceptionOrNull()?.localizedMessage ?: "ઓફલાઈન"}")
+                                    }
+                                },
+                                onRemoveUser = { uid, email, name, remarks ->
+                                    scope.launch {
+                                        val actorName = session.displayName.ifBlank { effectiveAccessLevel.gujaratiTitle }
+                                        val res = accessRepo.removeUserAccount(
+                                            actorLevel = effectiveAccessLevel,
+                                            targetUid = uid,
+                                            targetEmail = email,
+                                            targetName = name,
+                                            changedBy = actorName,
+                                            remarks = remarks
+                                        )
+                                        if (res.isSuccess) viewModel.showMessage("✓ એકાઉન્ટ દૂર (Remove/Block) કરી દેવામાં આવ્યું છે.")
+                                        else viewModel.showMessage(res.exceptionOrNull()?.localizedMessage ?: "એકાઉન્ટ દૂર કરવામાં ભૂલ.")
                                     }
                                 },
                                 onSaveCreatorContact = { email, phone ->
@@ -1436,7 +1475,8 @@ private fun AuthenticatedFieldShell(
                                     rolePasswordRepo.updateRolePassword(
                                         actorLevel = effectiveAccessLevel,
                                         targetLevel = targetLevel,
-                                        newPin = newPin
+                                        newPin = newPin,
+                                        changedBy = session.displayName.ifBlank { effectiveAccessLevel.gujaratiTitle }
                                     )
                                 },
                                 onUpsertSubOption = { parentLevel, optionId, label, pin ->
@@ -1445,20 +1485,23 @@ private fun AuthenticatedFieldShell(
                                         parentLevel = parentLevel,
                                         optionId = optionId,
                                         label = label,
-                                        pin = pin
+                                        pin = pin,
+                                        changedBy = session.displayName.ifBlank { effectiveAccessLevel.gujaratiTitle }
                                     ).also { res -> res.onSuccess { dynamicRoleConfig = it } }
                                 },
                                 onDeleteSubOption = { parentLevel, optionId ->
                                     rolePasswordRepo.deleteSubOption(
                                         actorLevel = effectiveAccessLevel,
                                         parentLevel = parentLevel,
-                                        optionId = optionId
+                                        optionId = optionId,
+                                        changedBy = session.displayName.ifBlank { effectiveAccessLevel.gujaratiTitle }
                                     ).also { res -> res.onSuccess { dynamicRoleConfig = it } }
                                 },
                                 onUpdateHodoOptions = { options ->
                                     rolePasswordRepo.updateHodoOptions(
                                         actorLevel = effectiveAccessLevel,
-                                        options = options
+                                        options = options,
+                                        changedBy = session.displayName.ifBlank { effectiveAccessLevel.gujaratiTitle }
                                     ).also { res -> res.onSuccess { dynamicRoleConfig = it } }
                                 }
                             )

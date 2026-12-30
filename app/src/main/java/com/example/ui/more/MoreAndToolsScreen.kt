@@ -93,8 +93,8 @@ enum class MoreModule(val title: String, val subtitle: String, val icon: ImageVe
     REPORTS_EXPORT("માસિક રિપોર્ટ અને એક્સપોર્ટ", "12 રિપોર્ટ પ્રકાર • Excel (.xlsx), CSV, PDF", Icons.Filled.Assessment),
     BACKUP_SYNC("ડેટા બેકઅપ અને સિંક", "ક્લાઉડ સિંક, રિસ્ટોર અને JSON બેકઅપ", Icons.Filled.CloudSync),
     PROFILE_SETTINGS("સ્ટાફ પ્રોફાઇલ અને સેટિંગ્સ", "ભૂમિકા, 4-અંક PIN સુરક્ષા, ડાર્ક મોડ અને લોગઆઉટ", Icons.Filled.ManageAccounts),
-    USER_MANAGEMENT("યુઝર મેનેજમેન્ટ", "નવા Gmail યુઝરની મંજૂરી અને 5-લેવલ રોલ કંટ્રોલ", Icons.Filled.AdminPanelSettings),
-    PASSWORD_MANAGEMENT("પાસવર્ડ મેનેજમેન્ટ", "ભૂમિકા મુજબ સુરક્ષિત PIN/પાસવર્ડ અપડેટ (સુપર એડમિન / વનપાલ)", Icons.Filled.Key),
+    USER_MANAGEMENT("એકાઉન્ટ મેનેજમેન્ટ", "લોગિન એકાઉન્ટ્સ, દૂર (Remove) અને રોલ કંટ્રોલ (સુપર એડમિન)", Icons.Filled.AdminPanelSettings),
+    PASSWORD_MANAGEMENT("પાસવર્ડ (PIN) મેનેજમેન્ટ", "ભૂમિકા મુજબ સુરક્ષિત PIN/પાસવર્ડ અપડેટ (સુપર એડમિન / વનપાલ)", Icons.Filled.Key),
     SMART_MEASURE("AI માપન અને ગણતરી", "ઓપ્ટિકલ કેલિબ્રેશન, વૃક્ષ ઊંચાઈ, લાકડા ઘનફળ અને AI કાઉન્ટ", Icons.Filled.Straighten),
     APP_CREATOR("એપ નિર્માતા • હેલ્પ સેન્ટર", "N.K. Chaudhari • સંપર્ક, સોશિયલ અને હેલ્પ સેન્ટર", Icons.Filled.WorkspacePremium)
 }
@@ -202,6 +202,7 @@ fun MoreHubScreen(
     accessUsers: List<com.example.data.model.UserAccessRecord> = emptyList(),
     onApproveUser: (uid: String, level: com.example.data.model.AccessLevel, remarks: String) -> Unit = { _, _, _ -> },
     onRejectUser: (uid: String, remarks: String) -> Unit = { _, _ -> },
+    onRemoveUser: (uid: String, email: String, displayName: String, remarks: String) -> Unit = { _, _, _, _ -> },
     onSaveCreatorContact: (email: String, phone: String) -> Unit = { _, _ -> },
     onOpenSmartMeasureModule: () -> Unit = {},
     roleConfig: com.example.data.model.DynamicRoleConfig = com.example.data.model.DynamicRoleConfig(),
@@ -578,6 +579,7 @@ fun MoreHubScreen(
 
                 MoreModule.PROFILE_SETTINGS -> ProfileSettingsSubScreen(
                     session = session,
+                    canManagePasswords = canManagePasswords,
                     onSaveRolePin = onSaveRolePin,
                     onSaveProfile = onSaveProfile,
                     onToggleDarkMode = onToggleDarkMode,
@@ -592,6 +594,7 @@ fun MoreHubScreen(
                     users = accessUsers,
                     onApproveUser = onApproveUser,
                     onRejectUser = onRejectUser,
+                    onRemoveUser = if (accessLevel == com.example.data.model.AccessLevel.SUPER_ADMIN) onRemoveUser else null,
                     onOpenPasswordManagement = if (canManagePasswords) {
                         { showPasswordMgmtDialog = true }
                     } else null
@@ -1569,6 +1572,7 @@ private fun BackupSyncSubScreen(
 @Composable
 private fun ProfileSettingsSubScreen(
     session: OfficerSession,
+    canManagePasswords: Boolean = false,
     onSaveRolePin: (Boolean, String) -> Unit,
     onSaveProfile: (String, UserRole, String, String, String, String) -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
@@ -1631,19 +1635,19 @@ private fun ProfileSettingsSubScreen(
             }
         }
 
-        // 4-Digit Role PIN Security Management Card
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("4-અંકની PIN સુરક્ષા વ્યવસ્થા", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    text = "અધિકારી / વનપાલ: ${if (session.foresterPinHash.isNotBlank()) "સુરક્ષિત (PIN સેટ છે)" else "સેટ નથી"}\nઅન્ય સ્ટાફ (ગાર્ડ/નાકા/ટ્રેકર/લેબર): ${if (session.beatGuardPinHash.isNotBlank()) "સુરક્ષિત (PIN સેટ છે)" else "સેટ નથી"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (PinSecurityHelper.isForesterPinTier(session.role)) {
+        // 4-Digit Role PIN Security Management Card — STRICTLY hidden for વનરક્ષક, સ્ટાફ & ફક્ત વાચન સભ્ય
+        if (canManagePasswords && PinSecurityHelper.isForesterPinTier(session.role)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text("4-અંકની PIN સુરક્ષા વ્યવસ્થા", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        text = "અધિકારી / વનપાલ: ${if (session.foresterPinHash.isNotBlank()) "સુરક્ષિત (PIN સેટ છે)" else "સેટ નથી"}\nઅન્ય સ્ટાફ (ગાર્ડ/નાકા/ટ્રેકર/લેબર): ${if (session.beatGuardPinHash.isNotBlank()) "સુરક્ષિત (PIN સેટ છે)" else "સેટ નથી"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { resetPinTargetForester = true },
