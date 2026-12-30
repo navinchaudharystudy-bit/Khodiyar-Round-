@@ -16,7 +16,6 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
 import com.example.data.remote.FirebaseSafeAccess
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -46,7 +45,16 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 
 private fun getWebClientId(context: Context): String? {
     return try {
-        context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName
+        )
+        if (resId == 0) {
+            Log.e(TAG, "default_web_client_id missing from resources")
+            return null
+        }
+        context.getString(resId).takeIf { it.isNotBlank() }
     } catch (e: Exception) {
         Log.e(TAG, "default_web_client_id missing from resources", e)
         null
