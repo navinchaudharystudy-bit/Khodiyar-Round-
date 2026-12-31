@@ -629,10 +629,23 @@ private fun AuthenticatedFieldShell(
                                             contentDescription = tabLabel
                                         )
                                     } else {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tabLabel
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tabLabel
+                                            )
+                                            if (selected && tab == MainTab.ATTENDANCE) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFFB0892B))
+                                                )
+                                            }
+                                        }
                                     }
                                 },
                                 label = {
@@ -1186,18 +1199,18 @@ private fun AuthenticatedFieldShell(
                                 lionSightings = lionSightings
                             )
 
-                            MainTab.ATTENDANCE -> StaffAttendanceScreen(
+                            MainTab.ATTENDANCE -> com.example.ui.staff.KarmyogiAttendanceScreen(
                                 session = session,
                                 employees = employees,
                                 attendance = attendance,
-                                onSaveEmployee = { viewModel.saveEmployee(it) },
-                                onToggleEmployeeActive = { viewModel.toggleEmployeeActive(it) },
-                                onDeleteEmployee = { viewModel.deleteEmployee(it) },
+                                unreadNotificationsCount = notifications.count { !it.read },
+                                onBack = { switchToMainTab(MainTab.HOME) },
+                                onOpenNotifications = {
+                                    currentTab = MainTab.MORE
+                                    activeMoreModule = MoreModule.NOTIFICATIONS
+                                },
                                 onMarkAttendance = { emp, date, status, duty, notes ->
                                     viewModel.markAttendance(emp, date, status, duty, notes)
-                                },
-                                onMarkAllPresent = { emps, date ->
-                                    viewModel.markAllPresent(emps, date)
                                 },
                                 onShowMessage = { viewModel.showMessage(it) }
                             )
