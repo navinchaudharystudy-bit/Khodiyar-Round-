@@ -42,7 +42,8 @@ val KARMYOGI_QUICK_PUNCH_REASONS = listOf(
 
 enum class KarmyogiCadre(val code: String, val labelGu: String, val fullLabelGu: String) {
     PERMANENT("PERMANENT", "કાયમી", "કાયમી (Regular)"),
-    FIX_PAY("FIX_PAY", "ફિક્સ-પે", "ફિક્સ-પે (5 વર્ષ કરારબદ્ધ)");
+    FIX_PAY("FIX_PAY", "ફિક્સ-પે", "ફિક્સ-પે (5 વર્ષ કરારબદ્ધ)"),
+    CONTRACT("CONTRACT", "કોન્ટ્રાક્ટ બેઝ", "કોન્ટ્રાક્ટ બેઝ (Contract Based)");
 
     companion object {
         fun fromCode(code: String?): KarmyogiCadre =
@@ -107,6 +108,7 @@ data class KarmyogiLeaveOption(
 
 val KARMYOGI_GCS_LEAVE_OPTIONS: List<KarmyogiLeaveOption> = listOf(
     KarmyogiLeaveOption("CL", "પરચુરણ રજા (CL)", "CL", "1 CL કપાશે • વાર્ષિક મર્યાદા મુજબ", KarmyogiLeaveCategory.DAILY, KarmyogiHeritageGold, KarmyogiBalanceBucket.CL),
+    KarmyogiLeaveOption("HL", "અડધા દિવસની રજા (HL / Half Day Leave)", "HL", "0.5 દિવસ • સવારનો અથવા બપોરનો ભાગ", KarmyogiLeaveCategory.DAILY, KarmyogiAmber, KarmyogiBalanceBucket.NONE),
     KarmyogiLeaveOption("RH", "મરજિયાત રજા (RH)", "RH", "1 RH કપાશે • સરકારી યાદી મુજબ", KarmyogiLeaveCategory.DAILY, KarmyogiAmber, KarmyogiBalanceBucket.RH),
     KarmyogiLeaveOption("COMP", "વળતર રજા (Compensatory Leave)", "CO", "રજાના દિવસે કરેલી ફરજ સામે", KarmyogiLeaveCategory.DAILY, KarmyogiTeal),
     KarmyogiLeaveOption("OD", "ફરજ પર રજા (On Duty Leave)", "OD", "સત્તાવાર તાલીમ / મીટિંગ / ફરજ", KarmyogiLeaveCategory.DAILY, KarmyogiStatusGreen),
@@ -141,17 +143,23 @@ fun filterLeaveOptionsForProfile(profile: KarmyogiProfile): List<KarmyogiLeaveOp
         cadreOk && genderOk
     }
 
-/** Single Punch In / Punch Out movement event. */
+/** Single Punch In / Punch Out movement event with dual-timestamp audit trail. */
 data class KarmyogiPunchEvent(
     val id: String = UUID.randomUUID().toString(),
     val type: String, // "IN" or "OUT"
     val timestampMillis: Long = System.currentTimeMillis(),
     val timeDisplay: String = "",
+    val selectedTime: String = "",
+    val actualPunchTime: String = "",
+    val actualPunchMillis: Long = timestampMillis,
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
     val gpsSummary: String = "",
     val reason: String = ""
-)
+) {
+    val effectiveSelectedTime: String get() = selectedTime.ifBlank { timeDisplay }
+    val effectiveActualPunchTime: String get() = actualPunchTime.ifBlank { timeDisplay }
+}
 
 data class KarmyogiDayEntry(
     val dateIso: String,
@@ -180,11 +188,22 @@ data class KarmyogiLiveStaffRecord(
     val currentStatus: String, // "IN", "OUT", "LEAVE", "WO"
     val leaveLabel: String,
     val lastPunchTime: String,
+    val lastSelectedTime: String = "",
+    val lastActualPunchTime: String = "",
     val lastGpsSummary: String,
     val totalActiveMinutes: Int,
     val punches: List<KarmyogiPunchEvent>,
     val updatedAtMillis: Long
-)
+) {
+    val effectiveLastSelectedTime: String
+        get() = lastSelectedTime.ifBlank {
+            punches.maxByOrNull { it.timestampMillis }?.effectiveSelectedTime.orEmpty().ifBlank { lastPunchTime }
+        }
+    val effectiveLastActualPunchTime: String
+        get() = lastActualPunchTime.ifBlank {
+            punches.maxByOrNull { it.timestampMillis }?.effectiveActualPunchTime.orEmpty().ifBlank { lastPunchTime }
+        }
+}
 
 fun computeTotalActiveMinutes(
     events: List<KarmyogiPunchEvent>,
@@ -223,6 +242,33 @@ fun formatDurationGu(totalMinutes: Int): String {
     }
 }
 
+fun formatHourMinuteAmPm(hour24: Int, minute: Int): String {
+    val amPm = if (hour24 < 12) "AM" else "PM"
+    val hour12 = when (val h = hour24 % 12) {
+        0 -> 12
+        else -> h
+    }
+    return String.format(Locale.US, "%02d:%02d %s", hour12, minute.coerceIn(0, 59), amPm)
+}
+
+fun formatMillisAmPm(millis: Long): String {
+    val cal = Calendar.getInstance().apply { timeInMillis = millis }
+    return formatHourMinuteAmPm(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+}
+
+fun buildTodayMillisFromHourMinute(dateIso: String, hour24: Int, minute: Int): Long {
+    val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val parsed = runCatching { fmt.parse(dateIso) }.getOrNull()
+    val cal = Calendar.getInstance().apply {
+        if (parsed != null) time = parsed
+        set(Calendar.HOUR_OF_DAY, hour24.coerceIn(0, 23))
+        set(Calendar.MINUTE, minute.coerceIn(0, 59))
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    return cal.timeInMillis
+}
+
 fun punchesToJsonString(events: List<KarmyogiPunchEvent>): String {
     val arr = JSONArray()
     events.forEach { ev ->
@@ -230,7 +276,10 @@ fun punchesToJsonString(events: List<KarmyogiPunchEvent>): String {
             put("id", ev.id)
             put("type", ev.type)
             put("timestampMillis", ev.timestampMillis)
-            put("timeDisplay", ev.timeDisplay)
+            put("timeDisplay", ev.effectiveSelectedTime)
+            put("selectedTime", ev.effectiveSelectedTime)
+            put("actualPunchTime", ev.effectiveActualPunchTime)
+            put("actualPunchMillis", ev.actualPunchMillis)
             put("latitude", ev.latitude)
             put("longitude", ev.longitude)
             put("gpsSummary", ev.gpsSummary)
@@ -247,11 +296,19 @@ fun punchesFromJsonString(raw: String?): List<KarmyogiPunchEvent> {
         val out = mutableListOf<KarmyogiPunchEvent>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            val ts = o.optLong("timestampMillis", 0L)
+            val fallbackTime = o.optString("timeDisplay", "")
+            val selTime = o.optString("selectedTime", "").ifBlank { fallbackTime }
+            val actTime = o.optString("actualPunchTime", "").ifBlank { fallbackTime }
+            val actMillis = o.optLong("actualPunchMillis", ts).takeIf { it > 0L } ?: ts
             out += KarmyogiPunchEvent(
                 id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
                 type = o.optString("type", "IN"),
-                timestampMillis = o.optLong("timestampMillis", 0L),
-                timeDisplay = o.optString("timeDisplay", ""),
+                timestampMillis = ts,
+                timeDisplay = selTime,
+                selectedTime = selTime,
+                actualPunchTime = actTime,
+                actualPunchMillis = actMillis,
                 latitude = o.optDouble("latitude", 0.0),
                 longitude = o.optDouble("longitude", 0.0),
                 gpsSummary = o.optString("gpsSummary", ""),
@@ -265,7 +322,7 @@ fun punchesFromJsonString(raw: String?): List<KarmyogiPunchEvent> {
 fun statusDotColor(statusCode: String): Color = when (statusCode.uppercase(Locale.ROOT)) {
     "P", "OD", "PRESENT", "IN" -> KarmyogiStatusGreen
     "CL", "MAT", "SPL", "FPL", "LEAVE" -> KarmyogiHeritageGold
-    "RH", "MISC" -> KarmyogiAmber
+    "RH", "MISC", "HL", "HD" -> KarmyogiAmber
     "EL", "LND", "PAT", "STD" -> KarmyogiBlue
     "HPL", "CML", "COMP", "CAL", "FPM" -> KarmyogiTeal
     "LWP", "EOL", "A", "SDL", "OUT" -> KarmyogiRustRed
@@ -277,6 +334,7 @@ fun statusDisplayLabelGu(statusCode: String): String = when (statusCode.uppercas
     "P", "PRESENT" -> "હાજર"
     "A" -> "ગેરહાજર"
     "WO" -> "સાપ્તાહિક રજા (WO)"
+    "HD", "HL" -> "અડધા દિવસની રજા (HL)"
     "L" -> "રજા"
     else -> KARMYOGI_GCS_LEAVE_OPTIONS.firstOrNull {
         it.code.equals(statusCode, ignoreCase = true) || it.shortCode.equals(statusCode, ignoreCase = true)
@@ -469,7 +527,9 @@ object KarmyogiLiveSyncRepository {
             "beatName" to profile.beatName.take(120),
             "currentStatus" to currentStatus,
             "leaveLabel" to leaveLabel.take(160),
-            "lastPunchTime" to lastPunch?.timeDisplay.orEmpty().take(40),
+            "lastPunchTime" to lastPunch?.effectiveSelectedTime.orEmpty().take(40),
+            "lastSelectedTime" to lastPunch?.effectiveSelectedTime.orEmpty().take(40),
+            "lastActualPunchTime" to lastPunch?.effectiveActualPunchTime.orEmpty().take(40),
             "lastGpsSummary" to lastPunch?.gpsSummary.orEmpty().take(200),
             "totalActiveMinutes" to activeMinutes,
             "punchesJson" to punchesToJsonString(punches).take(58000),
@@ -518,6 +578,8 @@ object KarmyogiLiveSyncRepository {
                             currentStatus = doc.getString("currentStatus").orEmpty().ifBlank { "OUT" },
                             leaveLabel = doc.getString("leaveLabel").orEmpty(),
                             lastPunchTime = doc.getString("lastPunchTime").orEmpty(),
+                            lastSelectedTime = doc.getString("lastSelectedTime").orEmpty(),
+                            lastActualPunchTime = doc.getString("lastActualPunchTime").orEmpty(),
                             lastGpsSummary = doc.getString("lastGpsSummary").orEmpty(),
                             totalActiveMinutes = (doc.getLong("totalActiveMinutes") ?: 0L).toInt(),
                             punches = punchesFromJsonString(doc.getString("punchesJson")),

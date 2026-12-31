@@ -1,5 +1,9 @@
 package com.example.ui.staff
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +31,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.NotoSansGujaratiFontFamily
+
+private fun copyGpsCoordinates(context: Context, gpsRaw: String) {
+    val cleanCoords = gpsRaw.removePrefix("GPS:").trim().ifBlank { gpsRaw.trim() }
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    clipboard?.setPrimaryClip(ClipData.newPlainText("GPS", cleanCoords))
+    Toast.makeText(context, "GPS કોપી થઈ ગયું", Toast.LENGTH_SHORT).show()
+}
 
 /**
  * Real-time Admin / Super Admin Live Staff Tracking Dashboard.
@@ -274,6 +285,7 @@ fun KarmyogiAdminLiveView(
                 items(filteredRecords, key = { it.docId }) { rec ->
                     LiveStaffStatusCard(
                         record = rec,
+                        onCopyGps = { gps -> copyGpsCoordinates(context, gps) },
                         onClick = { selectedRecord = rec }
                     )
                 }
@@ -323,6 +335,7 @@ private fun LiveCounterCard(
 @Composable
 private fun LiveStaffStatusCard(
     record: KarmyogiLiveStaffRecord,
+    onCopyGps: (String) -> Unit,
     onClick: () -> Unit
 ) {
     val (statusLabel, badgeBg, badgeColor) = when (record.currentStatus) {
@@ -416,43 +429,137 @@ private fun LiveStaffStatusCard(
 
             HorizontalDivider(thickness = 0.6.dp, color = KarmyogiBorder)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Uniform Dual-Timestamp Audit Strip (નોંધેલો સમય • ઓટો પંચ સમય • કુલ કલાકો)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = KarmyogiWarmIvory,
+                border = BorderStroke(0.6.dp, KarmyogiBorder),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = if (record.lastPunchTime.isNotBlank()) "છેલ્લો Punch: ${record.lastPunchTime}" else "રજા/નોંધ",
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 11.5.sp,
-                    color = KarmyogiTextPrimary
-                )
-                Text(
-                    text = "કુલ: ${formatDurationGu(liveMinutes)}",
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp,
-                    color = KarmyogiForestGreen
-                )
-            }
-
-            if (record.lastGpsSummary.isNotBlank()) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = KarmyogiHeritageGold, modifier = Modifier.size(14.dp))
-                    Text(
-                        text = record.lastGpsSummary,
-                        fontFamily = NotoSansGujaratiFontFamily,
-                        fontSize = 10.5.sp,
-                        color = KarmyogiTextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    AuditMiniColumn(
+                        label = "નોંધેલો સમય",
+                        value = record.effectiveLastSelectedTime.ifBlank { "-" },
+                        valueColor = KarmyogiForestGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AuditMiniColumn(
+                        label = "ઓટો પંચ સમય",
+                        value = record.effectiveLastActualPunchTime.ifBlank { "-" },
+                        valueColor = KarmyogiHeritageGold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AuditMiniColumn(
+                        label = "કુલ કલાકો",
+                        value = formatDurationGu(liveMinutes),
+                        valueColor = KarmyogiTextPrimary,
+                        modifier = Modifier.weight(1.1f),
+                        alignEnd = true
                     )
                 }
             }
+
+            if (record.lastGpsSummary.isNotBlank()) {
+                val hasCoords = record.lastGpsSummary.contains(",")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocationOn,
+                            contentDescription = null,
+                            tint = KarmyogiHeritageGold,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = record.lastGpsSummary,
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontSize = 11.sp,
+                            color = KarmyogiTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (hasCoords) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = KarmyogiStatusGreenBg,
+                            border = BorderStroke(0.8.dp, KarmyogiForestGreen.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onCopyGps(record.lastGpsSummary) }
+                                .testTag("admin_live_copy_gps_${record.ownerUid}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentCopy,
+                                    contentDescription = "GPS કોપી કરો",
+                                    tint = KarmyogiForestGreen,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "Copy",
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KarmyogiForestGreen
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun AuditMiniColumn(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+    alignEnd: Boolean = false
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(1.dp)
+    ) {
+        Text(
+            text = label,
+            fontFamily = NotoSansGujaratiFontFamily,
+            fontSize = 9.5.sp,
+            color = KarmyogiTextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            fontFamily = NotoSansGujaratiFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.2.sp,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -462,6 +569,7 @@ private fun KarmyogiStaffHistorySheet(
     record: KarmyogiLiveStaffRecord,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = KarmyogiCardWhite,
@@ -537,7 +645,11 @@ private fun KarmyogiStaffHistorySheet(
                 )
             } else {
                 record.punches.forEach { ev ->
-                    KarmyogiMovementTimelineRow(ev)
+                    KarmyogiMovementTimelineRow(
+                        event = ev,
+                        showAuditTimes = true,
+                        onCopyGps = { gps -> copyGpsCoordinates(context, gps) }
+                    )
                 }
             }
         }

@@ -171,21 +171,41 @@ fun KarmyogiAttendanceScreen(
         store.saveBalance(updated)
     }
 
-    fun recordPunch(punchType: String, reason: String) {
-        val nowMillis = System.currentTimeMillis()
-        val timeNow = DateTimeHelper.currentTime()
+    fun recordPunch(
+        punchType: String,
+        selectedHour24: Int,
+        selectedMinute: Int,
+        selectedTimeDisplay: String
+    ) {
+        // Strict state lock guard to prevent accidental double-IN or double-OUT
+        if (punchType == "IN" && liveStatus == "IN") {
+            onShowMessage("હાલમાં ફરજ પર (IN) છે — પહેલા નિર્ગમન નોંધો.")
+            return
+        }
+        if (punchType == "OUT" && liveStatus != "IN") {
+            onShowMessage("હાલમાં બહાર (OUT) છે — પહેલા પ્રવેશ નોંધો.")
+            return
+        }
+
+        val actualNowMillis = System.currentTimeMillis()
+        val actualTimeDisplay = formatMillisAmPm(actualNowMillis)
+        val selectedMillis = buildTodayMillisFromHourMinute(todayIso, selectedHour24, selectedMinute)
         val defaultGps = if (LocationHelper.hasLocationPermission(context)) "GPS ચકાસણી થઈ રહી છે..." else "લોકેશન પરવાનગી વગર"
+
         val newEvent = KarmyogiPunchEvent(
             type = punchType,
-            timestampMillis = nowMillis,
-            timeDisplay = timeNow,
+            timestampMillis = selectedMillis,
+            timeDisplay = selectedTimeDisplay,
+            selectedTime = selectedTimeDisplay,
+            actualPunchTime = actualTimeDisplay,
+            actualPunchMillis = actualNowMillis,
             gpsSummary = defaultGps,
-            reason = reason
+            reason = ""
         )
-        val updatedPunches = todayPunches + newEvent
+        val updatedPunches = (todayPunches + newEvent).sortedBy { it.timestampMillis }
         todayPunches = updatedPunches
         store.savePunchesForDate(todayIso, updatedPunches)
-        liveNowMillis = nowMillis
+        liveNowMillis = actualNowMillis
 
         // Ensure today's calendar entry reflects Present (P)
         val prev = localEntries[todayIso]
@@ -196,8 +216,8 @@ fun KarmyogiAttendanceScreen(
             dateIso = todayIso,
             statusCode = "P",
             labelGu = "હાજર (Present)",
-            timestampDisplay = timeNow,
-            notes = reason,
+            timestampDisplay = selectedTimeDisplay,
+            notes = "ઓટો પંચ: $actualTimeDisplay",
             gpsSummary = defaultGps
         )
         val nextMap = localEntries.toMutableMap().apply { put(todayIso, dayEntry) }
@@ -210,13 +230,13 @@ fun KarmyogiAttendanceScreen(
                 todayIso,
                 "P",
                 emp.assignedDuty.ifBlank { "બીટ ફરજ" },
-                "${if (punchType == "IN") "Punch IN" else "Punch OUT"} ($timeNow)${if (reason.isNotBlank()) " • $reason" else ""}"
+                "${if (punchType == "IN") "Punch IN" else "Punch OUT"} (નોંધેલો: $selectedTimeDisplay • પંચ: $actualTimeDisplay)"
             )
         }
         syncLiveToCloud(status = punchType, punches = updatedPunches)
         onShowMessage(
-            if (punchType == "IN") "પ્રવેશ (IN) નોંધાયો • $timeNow"
-            else "નિર્ગમન (OUT) નોંધાયું • $timeNow"
+            if (punchType == "IN") "પ્રવેશ (IN) નોંધાયો • $selectedTimeDisplay"
+            else "નિર્ગમન (OUT) નોંધાયું • $selectedTimeDisplay"
         )
 
         // Non-blocking real GPS attachment & cloud re-sync
@@ -248,7 +268,11 @@ fun KarmyogiAttendanceScreen(
 
     fun applyPresentCalendar(targetDateIso: String) {
         if (targetDateIso == todayIso) {
-            recordPunch("IN", "દૈનિક હાજરી")
+            if (liveStatus != "IN") {
+                pendingPunchType = "IN"
+            } else {
+                onShowMessage("આજે પહેલેથી પ્રવેશ (IN) નોંધાયેલો છે.")
+            }
             return
         }
         val prev = localEntries[targetDateIso]
@@ -257,7 +281,7 @@ fun KarmyogiAttendanceScreen(
             dateIso = targetDateIso,
             statusCode = "P",
             labelGu = "હાજર (Present)",
-            timestampDisplay = DateTimeHelper.currentTime(),
+            timestampDisplay = formatMillisAmPm(System.currentTimeMillis()),
             notes = "કર્મયોગી HRMS હાજરી"
         )
         val next = localEntries.toMutableMap().apply { put(targetDateIso, entry) }
@@ -269,7 +293,7 @@ fun KarmyogiAttendanceScreen(
         onShowMessage("હાજરી નોંધાઈ ગઈ.")
     }
 
-    fun applyLeave(targetDateIso: String, option: KarmyogiLeaveOption, notes: String) {
+    fun applyLeave(targetDateIso: String, option: KarmyogiLeaveOption, notes: String, halfDaySlot: String = "") {
         val prev = localEntries[targetDateIso]
         refundIfNeeded(prev)
 
@@ -288,13 +312,20 @@ fun KarmyogiAttendanceScreen(
             store.saveBalance(updatedBal)
         }
 
-        val timeNow = DateTimeHelper.currentTime()
+        val timeNow = formatMillisAmPm(System.currentTimeMillis())
+        val isHalfDay = option.code == "HL"
+        val combinedLabel = if (isHalfDay && halfDaySlot.isNotBlank()) "HL • $halfDaySlot" else option.titleGu
+        val combinedNotes = listOfNotNull(
+            halfDaySlot.takeIf { it.isNotBlank() },
+            notes.takeIf { it.isNotBlank() }
+        ).joinToString(" — ")
+
         val entry = KarmyogiDayEntry(
             dateIso = targetDateIso,
             statusCode = option.shortCode,
-            labelGu = option.titleGu,
+            labelGu = combinedLabel,
             timestampDisplay = timeNow,
-            notes = notes,
+            notes = combinedNotes,
             deductedBucket = bucketName,
             deductedAmount = deductedUnits
         )
@@ -303,15 +334,25 @@ fun KarmyogiAttendanceScreen(
         store.saveDayEntries(next)
 
         if (targetDateIso == todayIso) {
-            syncLiveToCloud(status = "LEAVE", leaveLabel = option.shortCode)
+            val shortLeaveLabel = if (isHalfDay && halfDaySlot.isNotBlank()) {
+                "HL (${if (halfDaySlot.contains("First")) "સવારનો ભાગ" else "બપોરનો ભાગ"})"
+            } else option.shortCode
+            syncLiveToCloud(status = "LEAVE", leaveLabel = shortLeaveLabel)
         }
         matchedEmployee?.let { emp ->
-            val backendCode = if (option.code == "OD") "OD" else "L"
-            onMarkAttendance(emp, targetDateIso, backendCode, emp.assignedDuty, "${option.titleGu}${if (notes.isNotBlank()) " — $notes" else ""}")
+            val backendCode = when (option.code) {
+                "OD" -> "OD"
+                "HL" -> "HD"
+                else -> "L"
+            }
+            onMarkAttendance(emp, targetDateIso, backendCode, emp.assignedDuty, "$combinedLabel${if (notes.isNotBlank()) " — $notes" else ""}")
         }
         onShowMessage(
-            if (option.deductUnits == 2 && bucketName == "HPL") "${option.shortCode} નોંધાઈ ગઈ (2× HPL આપમેળે કપાયા)."
-            else "${option.shortCode} રજા નોંધાઈ ગઈ."
+            when {
+                isHalfDay && halfDaySlot.isNotBlank() -> "HL નોંધાઈ ગઈ (${if (halfDaySlot.contains("First")) "સવારનો ભાગ" else "બપોરનો ભાગ"})."
+                option.deductUnits == 2 && bucketName == "HPL" -> "${option.shortCode} નોંધાઈ ગઈ (2× HPL આપમેળે કપાયા)."
+                else -> "${option.shortCode} રજા નોંધાઈ ગઈ."
+            }
         )
     }
 
@@ -373,9 +414,9 @@ fun KarmyogiAttendanceScreen(
     pendingPunchType?.let { pType ->
         KarmyogiPunchNoteSheet(
             punchType = pType,
-            onConfirm = { reason ->
+            onConfirm = { hour24, minute, displayTime ->
                 pendingPunchType = null
-                recordPunch(pType, reason)
+                recordPunch(pType, hour24, minute, displayTime)
             },
             onDismiss = { pendingPunchType = null }
         )
@@ -400,9 +441,9 @@ fun KarmyogiAttendanceScreen(
             profile = profile,
             balance = balance,
             allEntries = mergedEntries,
-            onConfirmLeave = { opt, note ->
+            onConfirmLeave = { opt, note, halfDaySlot ->
                 leavePickerDateIso = null
-                applyLeave(dateIso, opt, note)
+                applyLeave(dateIso, opt, note, halfDaySlot)
             },
             onOpenProfile = {
                 leavePickerDateIso = null
@@ -758,80 +799,111 @@ fun KarmyogiAttendanceScreen(
                                 }
                             }
 
-                            // Two large Punch In / Punch Out Buttons (Unlimited daily)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                // 1. ✓ પ્રવેશ નોંધો (Punch In) — Forest Green (#1B4332)
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = KarmyogiForestGreen,
-                                    shadowElevation = 2.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 66.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable { pendingPunchType = "IN" }
-                                        .testTag("karmyogi_punch_in_btn")
+                            // Strict State Lock: IN -> Punch In disabled, Punch Out enabled; OUT -> Punch Out disabled, Punch In enabled
+                            val isPunchedIn = liveStatus == "IN"
+                            val canPunchIn = !isPunchedIn
+                            val canPunchOut = isPunchedIn
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    // 1. Single-icon પ્રવેશ નોંધો (Punch In) — Forest Green (#1B4332)
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (canPunchIn) KarmyogiForestGreen else KarmyogiForestGreen.copy(alpha = 0.28f),
+                                        shadowElevation = if (canPunchIn) 2.dp else 0.dp,
+                                        border = if (canPunchIn) null else BorderStroke(1.dp, KarmyogiBorder),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 66.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable(enabled = canPunchIn) { pendingPunchType = "IN" }
+                                            .testTag("karmyogi_punch_in_btn")
                                     ) {
-                                        Icon(Icons.Filled.Check, contentDescription = "Punch In", tint = Color.White, modifier = Modifier.size(20.dp))
-                                        Text(
-                                            text = "✓ પ્રવેશ નોંધો",
-                                            fontFamily = NotoSansGujaratiFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp,
-                                            color = Color.White,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = "(Punch In)",
-                                            fontFamily = NotoSansGujaratiFontFamily,
-                                            fontSize = 10.5.sp,
-                                            color = Color.White.copy(alpha = 0.85f)
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = "Punch In",
+                                                tint = if (canPunchIn) Color.White else Color.White.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                            Text(
+                                                text = "પ્રવેશ નોંધો",
+                                                fontFamily = NotoSansGujaratiFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp,
+                                                color = if (canPunchIn) Color.White else Color.White.copy(alpha = 0.75f),
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = "(Punch In)",
+                                                fontFamily = NotoSansGujaratiFontFamily,
+                                                fontSize = 10.5.sp,
+                                                color = if (canPunchIn) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.6f)
+                                            )
+                                        }
+                                    }
+
+                                    // 2. Single-icon નિર્ગમન નોંધો (Punch Out) — Dark Rust (#8C2D19)
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (canPunchOut) KarmyogiRustRed else KarmyogiRustRed.copy(alpha = 0.28f),
+                                        shadowElevation = if (canPunchOut) 2.dp else 0.dp,
+                                        border = if (canPunchOut) null else BorderStroke(1.dp, KarmyogiBorder),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 66.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable(enabled = canPunchOut) { pendingPunchType = "OUT" }
+                                            .testTag("karmyogi_punch_out_btn")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                                contentDescription = "Punch Out",
+                                                tint = if (canPunchOut) Color.White else Color.White.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                            Text(
+                                                text = "નિર્ગમન નોંધો",
+                                                fontFamily = NotoSansGujaratiFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp,
+                                                color = if (canPunchOut) Color.White else Color.White.copy(alpha = 0.75f),
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = "(Punch Out)",
+                                                fontFamily = NotoSansGujaratiFontFamily,
+                                                fontSize = 10.5.sp,
+                                                color = if (canPunchOut) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.6f)
+                                            )
+                                        }
                                     }
                                 }
 
-                                // 2. → નિર્ગમન નોંધો (Punch Out) — Official Dark Rust/Red (#8C2D19)
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = KarmyogiRustRed,
-                                    shadowElevation = 2.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 66.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable { pendingPunchType = "OUT" }
-                                        .testTag("karmyogi_punch_out_btn")
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Punch Out", tint = Color.White, modifier = Modifier.size(20.dp))
-                                        Text(
-                                            text = "→ નિર્ગમન નોંધો",
-                                            fontFamily = NotoSansGujaratiFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.5.sp,
-                                            color = Color.White,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = "(Punch Out)",
-                                            fontFamily = NotoSansGujaratiFontFamily,
-                                            fontSize = 10.5.sp,
-                                            color = Color.White.copy(alpha = 0.85f)
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = if (isPunchedIn) {
+                                        "હાલમાં ફરજ પર (IN) છે — હવે નિર્ગમન નોંધો."
+                                    } else {
+                                        "હાલમાં બહાર (OUT) છે — પહેલા પ્રવેશ નોંધો."
+                                    },
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontSize = 11.sp,
+                                    color = KarmyogiTextMuted,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
 
                             // Compact Leave Option Button
@@ -982,10 +1054,17 @@ fun KarmyogiAttendanceScreen(
 }
 
 @Composable
-fun KarmyogiMovementTimelineRow(event: KarmyogiPunchEvent) {
+fun KarmyogiMovementTimelineRow(
+    event: KarmyogiPunchEvent,
+    showAuditTimes: Boolean = false,
+    onCopyGps: ((String) -> Unit)? = null
+) {
     val isIn = event.type.equals("IN", ignoreCase = true)
     val accent = if (isIn) KarmyogiStatusGreen else KarmyogiRustRed
     val bg = if (isIn) KarmyogiStatusGreenBg else KarmyogiRustRedBg
+    val selectedTimeStr = event.effectiveSelectedTime
+    val actualTimeStr = event.effectiveActualPunchTime
+    val canCopyGps = event.gpsSummary.contains(",") && onCopyGps != null
 
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -1009,47 +1088,75 @@ fun KarmyogiMovementTimelineRow(event: KarmyogiPunchEvent) {
                     modifier = Modifier.size(16.dp)
                 )
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isIn) "પ્રવેશ (IN)" else "નિર્ગમન (OUT)",
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp,
+                    color = accent
+                )
+                if (showAuditTimes && actualTimeStr.isNotBlank()) {
                     Text(
-                        text = if (isIn) "પ્રવેશ (IN)" else "નિર્ગમન (OUT)",
-                        fontFamily = NotoSansGujaratiFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp,
-                        color = accent
-                    )
-                    if (event.reason.isNotBlank()) {
-                        Text(
-                            text = "• ${event.reason}",
-                            fontFamily = NotoSansGujaratiFontFamily,
-                            fontSize = 11.5.sp,
-                            color = KarmyogiTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                if (event.gpsSummary.isNotBlank()) {
-                    Text(
-                        text = event.gpsSummary,
+                        text = "ઓટો પંચ સમય: $actualTimeStr",
                         fontFamily = NotoSansGujaratiFontFamily,
                         fontSize = 10.5.sp,
-                        color = KarmyogiTextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = KarmyogiHeritageGold,
+                        fontWeight = FontWeight.Medium
+                    )
+                } else if (actualTimeStr.isNotBlank() && actualTimeStr != selectedTimeStr) {
+                    Text(
+                        text = "ઓટો પંચ: $actualTimeStr",
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontSize = 10.sp,
+                        color = KarmyogiTextMuted
+                    )
+                }
+                if (event.gpsSummary.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = event.gpsSummary,
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontSize = 10.5.sp,
+                            color = KarmyogiTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (canCopyGps) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = "GPS કોપી કરો",
+                                tint = KarmyogiForestGreen,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(16.dp)
+                                    .clickable { onCopyGps?.invoke(event.gpsSummary) }
+                            )
+                        }
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = selectedTimeStr,
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = KarmyogiForestGreen
+                )
+                if (showAuditTimes) {
+                    Text(
+                        text = "નોંધેલો સમય",
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontSize = 9.sp,
+                        color = KarmyogiTextMuted
                     )
                 }
             }
-            Text(
-                text = event.timeDisplay,
-                fontFamily = NotoSansGujaratiFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = KarmyogiForestGreen
-            )
         }
     }
 }
@@ -1182,8 +1289,8 @@ private fun KarmyogiMonthlyCalendarCard(
             HorizontalDivider(thickness = 0.8.dp, color = KarmyogiBorder)
             Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 CalendarLegendItem("P (હાજર)", KarmyogiStatusGreen)
+                CalendarLegendItem("HL", KarmyogiAmber)
                 CalendarLegendItem("CL", KarmyogiHeritageGold)
-                CalendarLegendItem("RH", KarmyogiAmber)
                 CalendarLegendItem("EL", KarmyogiBlue)
                 CalendarLegendItem("LWP", KarmyogiRustRed)
             }

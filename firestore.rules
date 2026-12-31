@@ -877,6 +877,8 @@ service cloud.firestore {
                                (!('currentStatus' in incoming()) || incoming().currentStatus in ['IN', 'OUT', 'LEAVE', 'WO']) &&
                                optStr(incoming(), 'leaveLabel', 160) &&
                                optStr(incoming(), 'lastPunchTime', 40) &&
+                               optStr(incoming(), 'lastSelectedTime', 40) &&
+                               optStr(incoming(), 'lastActualPunchTime', 40) &&
                                optStr(incoming(), 'lastGpsSummary', 200) &&
                                isOptionalNumber(incoming(), 'totalActiveMinutes') &&
                                optStr(incoming(), 'punchesJson', 60000) &&
