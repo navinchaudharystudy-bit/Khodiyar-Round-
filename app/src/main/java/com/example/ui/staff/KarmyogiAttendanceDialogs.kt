@@ -3,6 +3,7 @@ package com.example.ui.staff
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -10,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,7 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.NotoSansGujaratiFontFamily
 
 /**
- * Profile settings bottom sheet: Cadre (કાયમી / ફિક્સ-પે) & Gender (પુરુષ / સ્ત્રી).
+ * Detailed Government Staff Profile Sheet (editable & persisted offline-first + synced on punch).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -35,6 +38,14 @@ fun KarmyogiProfileSheet(
     onSave: (KarmyogiProfile) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var fullName by remember { mutableStateOf(currentProfile.fullName) }
+    var designation by remember { mutableStateOf(currentProfile.designation) }
+    var hrmsId by remember { mutableStateOf(currentProfile.hrmsId) }
+    var mobileNumber by remember { mutableStateOf(currentProfile.mobileNumber) }
+    var division by remember { mutableStateOf(currentProfile.division) }
+    var rangeName by remember { mutableStateOf(currentProfile.rangeName) }
+    var roundName by remember { mutableStateOf(currentProfile.roundName) }
+    var beatName by remember { mutableStateOf(currentProfile.beatName) }
     var cadre by remember { mutableStateOf(currentProfile.cadre) }
     var gender by remember { mutableStateOf(currentProfile.gender) }
 
@@ -47,24 +58,131 @@ fun KarmyogiProfileSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "કર્મયોગી પ્રોફાઈલ",
+                    text = "કર્મચારી પ્રોફાઈલ (કર્મયોગી HRMS)",
                     fontFamily = NotoSansGujaratiFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                     color = KarmyogiForestGreen
                 )
                 Text(
-                    text = "GCS રજા નિયમો, 2002 મુજબ યોગ્ય રજાઓ આપમેળે ફિલ્ટર થશે.",
+                    text = "પૂરું નામ, હોદ્દો, HRMS ID, ફરજનું સ્થળ, કેડર અને જાતિ અહીં સાચવો.",
                     fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     color = KarmyogiTextMuted
                 )
+            }
+
+            // Personal details card
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = KarmyogiWarmIvory,
+                border = BorderStroke(1.dp, KarmyogiBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "મૂળભૂત વિગતો",
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = KarmyogiHeritageGold
+                    )
+                    OutlinedTextField(
+                        value = fullName,
+                        onValueChange = { fullName = it },
+                        label = { Text("કર્મચારીનું પૂરું નામ", fontFamily = NotoSansGujaratiFontFamily) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("profile_fullname_input")
+                    )
+                    OutlinedTextField(
+                        value = designation,
+                        onValueChange = { designation = it },
+                        label = { Text("હોદ્દો (વનરક્ષક / ફોરેસ્ટર / RFO)", fontFamily = NotoSansGujaratiFontFamily) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("profile_designation_input")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = hrmsId,
+                            onValueChange = { hrmsId = it },
+                            label = { Text("HRMS / ID", fontFamily = NotoSansGujaratiFontFamily) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("profile_hrms_input")
+                        )
+                        OutlinedTextField(
+                            value = mobileNumber,
+                            onValueChange = { mobileNumber = it.filter { c -> c.isDigit() || c == '+' }.take(13) },
+                            label = { Text("મોબાઈલ નં.", fontFamily = NotoSansGujaratiFontFamily) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("profile_mobile_input")
+                        )
+                    }
+                }
+            }
+
+            // Posting location card
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = KarmyogiWarmIvory,
+                border = BorderStroke(1.dp, KarmyogiBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "ફરજનું સ્થળ",
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = KarmyogiHeritageGold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = division,
+                            onValueChange = { division = it },
+                            label = { Text("ડિવિઝન", fontFamily = NotoSansGujaratiFontFamily) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = rangeName,
+                            onValueChange = { rangeName = it },
+                            label = { Text("રેન્જ", fontFamily = NotoSansGujaratiFontFamily) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = roundName,
+                            onValueChange = { roundName = it },
+                            label = { Text("રાઉન્ડ", fontFamily = NotoSansGujaratiFontFamily) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = beatName,
+                            onValueChange = { beatName = it },
+                            label = { Text("બીટ", fontFamily = NotoSansGujaratiFontFamily) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
 
             // Cadre Selector
@@ -76,10 +194,7 @@ fun KarmyogiProfileSheet(
                     fontSize = 13.sp,
                     color = KarmyogiTextPrimary
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     KarmyogiCadre.entries.forEach { option ->
                         val selected = cadre == option
                         Surface(
@@ -90,20 +205,27 @@ fun KarmyogiProfileSheet(
                                 if (selected) KarmyogiForestGreen else KarmyogiBorder
                             ),
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { cadre = option }
                                 .testTag("karmyogi_cadre_${option.code.lowercase()}")
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Text(
-                                    text = option.labelGu,
+                                    text = option.fullLabelGu,
                                     fontFamily = NotoSansGujaratiFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
+                                    fontSize = 13.5.sp,
                                     color = if (selected) Color.White else KarmyogiTextPrimary
                                 )
+                                if (selected) {
+                                    Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
@@ -113,7 +235,7 @@ fun KarmyogiProfileSheet(
             // Gender Selector
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "જાતિ (Gender)",
+                    text = "જાતિ (Gender) — GCS રજા નિયમો, 2002 માટે",
                     fontFamily = NotoSansGujaratiFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -154,7 +276,23 @@ fun KarmyogiProfileSheet(
             }
 
             Button(
-                onClick = { onSave(KarmyogiProfile(cadre = cadre, gender = gender, isConfigured = true)) },
+                onClick = {
+                    onSave(
+                        KarmyogiProfile(
+                            fullName = fullName.trim(),
+                            designation = designation.trim().ifBlank { "વનરક્ષક" },
+                            hrmsId = hrmsId.trim(),
+                            mobileNumber = mobileNumber.trim(),
+                            division = division.trim().ifBlank { "જૂનાગઢ વન વિભાગ" },
+                            rangeName = rangeName.trim().ifBlank { "ડુંગર દક્ષિણ રેન્જ" },
+                            roundName = roundName.trim().ifBlank { "ખોડિયાર રાઉન્ડ" },
+                            beatName = beatName.trim().ifBlank { "દુબડી બીટ" },
+                            cadre = cadre,
+                            gender = gender,
+                            isConfigured = true
+                        )
+                    )
+                },
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = KarmyogiForestGreen),
                 modifier = Modifier
@@ -167,6 +305,128 @@ fun KarmyogiProfileSheet(
                     fontFamily = NotoSansGujaratiFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.5.sp,
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact optional-reason sheet for unlimited daily Punch In / Punch Out events.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KarmyogiPunchNoteSheet(
+    punchType: String, // "IN" or "OUT"
+    onConfirm: (reason: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isIn = punchType == "IN"
+    val accent = if (isIn) KarmyogiForestGreen else KarmyogiRustRed
+    var noteText by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = KarmyogiCardWhite,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isIn) Icons.Filled.Check else Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = if (isIn) "પ્રવેશ નોંધો (Punch In)" else "નિર્ગમન નોંધો (Punch Out)",
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = accent
+                    )
+                    Text(
+                        text = "ચોક્કસ સમય અને GPS લોકેશન આપમેળે સેવ થશે.",
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontSize = 12.sp,
+                        color = KarmyogiTextMuted
+                    )
+                }
+            }
+
+            // Quick 1-tap reason chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KARMYOGI_QUICK_PUNCH_REASONS.forEach { reason ->
+                    val selected = noteText == reason
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) accent else KarmyogiWarmIvory,
+                        border = BorderStroke(1.dp, if (selected) accent else KarmyogiBorder),
+                        modifier = Modifier
+                            .heightIn(min = 38.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { noteText = if (selected) "" else reason }
+                    ) {
+                        Text(
+                            text = reason,
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color.White else KarmyogiTextPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                label = { Text("કારણ / નોંધ (વૈકલ્પિક)", fontFamily = NotoSansGujaratiFontFamily) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("karmyogi_punch_reason_input")
+            )
+
+            Button(
+                onClick = { onConfirm(noteText.trim()) },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("karmyogi_punch_confirm_btn")
+            ) {
+                Text(
+                    text = if (isIn) "✓ પ્રવેશ પાક્કો કરો" else "→ નિર્ગમન પાક્કું કરો",
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
                     color = Color.White
                 )
             }
@@ -272,7 +532,6 @@ fun KarmyogiLeaveBalanceEditDialog(
 
 /**
  * GCS Leave Rules, 2002 Bottom Sheet — auto-filtered by user Cadre & Gender.
- * Includes live CL-adjacent-to-EL/HPL warning and automatic 2× HPL deduction note for Commuted Leave.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

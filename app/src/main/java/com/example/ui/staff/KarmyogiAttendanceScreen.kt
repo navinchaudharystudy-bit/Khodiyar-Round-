@@ -11,9 +11,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,59 +36,92 @@ import com.example.data.preferences.OfficerSession
 import com.example.ui.theme.NotoSansGujaratiFontFamily
 import com.example.util.DateTimeHelper
 import com.example.util.LocationHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 
+private enum class AttendanceViewTab { MY_ATTENDANCE, ADMIN_LIVE }
+
 /**
- * Official Gujarat Forest Department • Karmyogi HRMS 1-Tap Attendance ('હાજરી પત્રક') screen.
- * Preserves existing Room/Firestore (`khodiyarroundfieldapp`) attendance records and sync callbacks.
+ * Official Gujarat Forest Department • Karmyogi HRMS Attendance ('હાજરી પત્રક') screen.
+ * Includes:
+ *  - Unified HowToReg checkmark badge in header, bottom nav, and main card (bell icon removed)
+ *  - Detailed Staff Profile sheet (name, designation, HRMS ID, mobile, posting, cadre, gender)
+ *  - Unlimited Daily Multi Punch In / Out with live active hours & movement timeline
+ *  - Real-time Firestore Live Admin tracking tab for Admin / Super Admin / Officer
+ *  - Editable Leave Balance strip & GCS Leave Rules, 2002 monthly calendar
  */
 @Composable
 fun KarmyogiAttendanceScreen(
     session: OfficerSession,
+    currentUserId: String,
+    canViewLiveAdmin: Boolean,
     employees: List<EmployeeEntity>,
     attendance: List<AttendanceEntity>,
-    unreadNotificationsCount: Int = 0,
     onBack: () -> Unit,
-    onOpenNotifications: () -> Unit,
     onMarkAttendance: (EmployeeEntity, String, String, String, String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val userKey = remember(session.displayName, session.assignedBeat) {
-        (session.displayName.ifBlank { session.role.name })
+    val userKey = remember(currentUserId, session.displayName) {
+        (currentUserId.ifBlank { session.displayName.ifBlank { session.role.name } })
             .lowercase(Locale.ROOT)
             .replace(Regex("[^a-z0-9]"), "_")
-            .take(32)
+            .take(36)
     }
     val store = remember(context, userKey) { KarmyogiHrmsStore(context, userKey) }
+    val todayIso = remember { DateTimeHelper.todayIso() }
 
-    var profile by remember { mutableStateOf(store.loadProfile()) }
+    var profile by remember { mutableStateOf(store.loadProfile(session.displayName, session.assignedBeat)) }
     var balance by remember { mutableStateOf(store.loadBalance()) }
     var localEntries by remember { mutableStateOf(store.loadDayEntries()) }
+    var todayPunches by remember { mutableStateOf(store.loadPunchesForDate(todayIso)) }
 
+    var activeViewTab by remember { mutableStateOf(AttendanceViewTab.MY_ATTENDANCE) }
     var showProfileSheet by remember { mutableStateOf(false) }
     var showBalanceDialog by remember { mutableStateOf(false) }
+    var pendingPunchType by remember { mutableStateOf<String?>(null) } // "IN" or "OUT"
     var leavePickerDateIso by remember { mutableStateOf<String?>(null) }
     var dayDetailDateIso by remember { mutableStateOf<String?>(null) }
-    var isEditingToday by remember { mutableStateOf(false) }
 
-    val todayIso = remember { DateTimeHelper.todayIso() }
     val todayCalendar = remember { Calendar.getInstance() }
     var displayedYear by remember { mutableIntStateOf(todayCalendar.get(Calendar.YEAR)) }
     var displayedMonth by remember { mutableIntStateOf(todayCalendar.get(Calendar.MONTH)) }
 
-    // Match the signed-in officer's EmployeeEntity (if present) so existing Room/Firestore stay in sync
-    val matchedEmployee = remember(employees, session.displayName) {
-        val cleanName = session.displayName.trim().lowercase(Locale.ROOT)
+    // Ticker for live elapsed active hours while staff is punched IN
+    var liveNowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lastPunch = todayPunches.maxByOrNull { it.timestampMillis }
+    val todayEntry = localEntries[todayIso]
+    val liveStatus: String = when {
+        lastPunch != null -> lastPunch.type
+        todayEntry?.statusCode == "WO" -> "WO"
+        todayEntry != null && todayEntry.statusCode != "P" && todayEntry.statusCode != "OD" -> "LEAVE"
+        else -> "OUT"
+    }
+
+    LaunchedEffect(liveStatus) {
+        if (liveStatus == "IN") {
+            while (true) {
+                liveNowMillis = System.currentTimeMillis()
+                delay(30_000L)
+            }
+        }
+    }
+
+    val totalActiveMinutes = remember(todayPunches, liveNowMillis, liveStatus) {
+        computeTotalActiveMinutes(todayPunches, nowMillis = liveNowMillis, includeOpenSession = (liveStatus == "IN"))
+    }
+
+    // Match signed-in officer's EmployeeEntity to keep legacy Room/Firestore attendance synced
+    val matchedEmployee = remember(employees, profile.fullName, session.displayName) {
+        val cleanName = (profile.fullName.ifBlank { session.displayName }).trim().lowercase(Locale.ROOT)
         employees.firstOrNull { emp ->
             cleanName.isNotBlank() && emp.name.trim().lowercase(Locale.ROOT).contains(cleanName.take(6))
         } ?: employees.firstOrNull { it.status == "ACTIVE" }
     }
 
-    // Merge existing Room/Firestore attendance records with rich Karmyogi local entries (local overrides details)
     val mergedEntries = remember(attendance, localEntries, matchedEmployee) {
         val map = mutableMapOf<String, KarmyogiDayEntry>()
         val empId = matchedEmployee?.id
@@ -99,17 +134,29 @@ fun KarmyogiAttendanceScreen(
                     dateIso = rec.date,
                     statusCode = code,
                     labelGu = statusDisplayLabelGu(code),
-                    timestampDisplay = "",
                     notes = rec.notes
                 )
             }
-        localEntries.forEach { (dateIso, entry) ->
-            map[dateIso] = entry
-        }
+        localEntries.forEach { (d, e) -> map[d] = e }
         map
     }
 
-    val todayEntry = mergedEntries[todayIso]
+    fun syncLiveToCloud(
+        status: String,
+        leaveLabel: String = "",
+        punches: List<KarmyogiPunchEvent> = todayPunches,
+        prof: KarmyogiProfile = profile
+    ) {
+        KarmyogiLiveSyncRepository.pushTodayStatus(
+            context = context,
+            ownerUid = currentUserId,
+            dateIso = todayIso,
+            profile = prof,
+            currentStatus = status,
+            leaveLabel = leaveLabel,
+            punches = punches
+        )
+    }
 
     fun refundIfNeeded(previous: KarmyogiDayEntry?) {
         if (previous == null || previous.deductedAmount <= 0 || previous.deductedBucket.isBlank()) return
@@ -124,45 +171,102 @@ fun KarmyogiAttendanceScreen(
         store.saveBalance(updated)
     }
 
-    fun applyPresent(targetDateIso: String) {
-        val prev = localEntries[targetDateIso]
-        refundIfNeeded(prev)
+    fun recordPunch(punchType: String, reason: String) {
+        val nowMillis = System.currentTimeMillis()
         val timeNow = DateTimeHelper.currentTime()
-        val initialEntry = KarmyogiDayEntry(
-            dateIso = targetDateIso,
+        val defaultGps = if (LocationHelper.hasLocationPermission(context)) "GPS ચકાસણી થઈ રહી છે..." else "લોકેશન પરવાનગી વગર"
+        val newEvent = KarmyogiPunchEvent(
+            type = punchType,
+            timestampMillis = nowMillis,
+            timeDisplay = timeNow,
+            gpsSummary = defaultGps,
+            reason = reason
+        )
+        val updatedPunches = todayPunches + newEvent
+        todayPunches = updatedPunches
+        store.savePunchesForDate(todayIso, updatedPunches)
+        liveNowMillis = nowMillis
+
+        // Ensure today's calendar entry reflects Present (P)
+        val prev = localEntries[todayIso]
+        if (prev != null && prev.statusCode != "P") {
+            refundIfNeeded(prev)
+        }
+        val dayEntry = KarmyogiDayEntry(
+            dateIso = todayIso,
             statusCode = "P",
             labelGu = "હાજર (Present)",
             timestampDisplay = timeNow,
-            notes = "કર્મયોગી HRMS 1-ટેપ હાજરી",
-            gpsSummary = if (LocationHelper.hasLocationPermission(context)) "GPS ચકાસણી થઈ રહી છે..." else "બાયોમેટ્રિક/ડિવાઈસ ચકાસણી"
+            notes = reason,
+            gpsSummary = defaultGps
         )
-        val updatedMap = localEntries.toMutableMap().apply { put(targetDateIso, initialEntry) }
-        localEntries = updatedMap
-        store.saveDayEntries(updatedMap)
-        if (targetDateIso == todayIso) isEditingToday = false
+        val nextMap = localEntries.toMutableMap().apply { put(todayIso, dayEntry) }
+        localEntries = nextMap
+        store.saveDayEntries(nextMap)
 
         matchedEmployee?.let { emp ->
-            onMarkAttendance(emp, targetDateIso, "P", emp.assignedDuty.ifBlank { "બીટ ફરજ" }, "1-ટેપ હાજરી ($timeNow)")
+            onMarkAttendance(
+                emp,
+                todayIso,
+                "P",
+                emp.assignedDuty.ifBlank { "બીટ ફરજ" },
+                "${if (punchType == "IN") "Punch IN" else "Punch OUT"} ($timeNow)${if (reason.isNotBlank()) " • $reason" else ""}"
+            )
         }
-        onShowMessage("હાજરી નોંધાઈ ગઈ ($timeNow)")
+        syncLiveToCloud(status = punchType, punches = updatedPunches)
+        onShowMessage(
+            if (punchType == "IN") "પ્રવેશ (IN) નોંધાયો • $timeNow"
+            else "નિર્ગમન (OUT) નોંધાયું • $timeNow"
+        )
 
-        // Non-blocking real GPS verification attachment
+        // Non-blocking real GPS attachment & cloud re-sync
         if (LocationHelper.hasLocationPermission(context)) {
             scope.launch {
                 val coord = LocationHelper.getCurrentLocation(context)
                 if (coord != null) {
                     val latStr = String.format(Locale.US, "%.4f", coord.latitude)
                     val lngStr = String.format(Locale.US, "%.4f", coord.longitude)
-                    val current = localEntries[targetDateIso]
-                    if (current != null && current.statusCode == "P") {
-                        val enriched = current.copy(gpsSummary = "GPS ચકાસાયેલ: $latStr, $lngStr")
-                        val next = localEntries.toMutableMap().apply { put(targetDateIso, enriched) }
-                        localEntries = next
-                        store.saveDayEntries(next)
+                    val gpsStr = "GPS: $latStr, $lngStr"
+                    val enrichedList = todayPunches.map { ev ->
+                        if (ev.id == newEvent.id) ev.copy(latitude = coord.latitude, longitude = coord.longitude, gpsSummary = gpsStr)
+                        else ev
                     }
+                    todayPunches = enrichedList
+                    store.savePunchesForDate(todayIso, enrichedList)
+                    localEntries[todayIso]?.let { curr ->
+                        if (curr.statusCode == "P") {
+                            val nextEntries = localEntries.toMutableMap().apply { put(todayIso, curr.copy(gpsSummary = gpsStr)) }
+                            localEntries = nextEntries
+                            store.saveDayEntries(nextEntries)
+                        }
+                    }
+                    syncLiveToCloud(status = punchType, punches = enrichedList)
                 }
             }
         }
+    }
+
+    fun applyPresentCalendar(targetDateIso: String) {
+        if (targetDateIso == todayIso) {
+            recordPunch("IN", "દૈનિક હાજરી")
+            return
+        }
+        val prev = localEntries[targetDateIso]
+        refundIfNeeded(prev)
+        val entry = KarmyogiDayEntry(
+            dateIso = targetDateIso,
+            statusCode = "P",
+            labelGu = "હાજર (Present)",
+            timestampDisplay = DateTimeHelper.currentTime(),
+            notes = "કર્મયોગી HRMS હાજરી"
+        )
+        val next = localEntries.toMutableMap().apply { put(targetDateIso, entry) }
+        localEntries = next
+        store.saveDayEntries(next)
+        matchedEmployee?.let { emp ->
+            onMarkAttendance(emp, targetDateIso, "P", emp.assignedDuty.ifBlank { "બીટ ફરજ" }, "હાજર")
+        }
+        onShowMessage("હાજરી નોંધાઈ ગઈ.")
     }
 
     fun applyLeave(targetDateIso: String, option: KarmyogiLeaveOption, notes: String) {
@@ -174,22 +278,10 @@ fun KarmyogiAttendanceScreen(
         if (option.balanceBucket != KarmyogiBalanceBucket.NONE) {
             deductedUnits = option.deductUnits
             val updatedBal = when (option.balanceBucket) {
-                KarmyogiBalanceBucket.CL -> {
-                    bucketName = "CL"
-                    balance.copy(cl = (balance.cl - deductedUnits).coerceAtLeast(0))
-                }
-                KarmyogiBalanceBucket.RH -> {
-                    bucketName = "RH"
-                    balance.copy(rh = (balance.rh - deductedUnits).coerceAtLeast(0))
-                }
-                KarmyogiBalanceBucket.EL -> {
-                    bucketName = "EL"
-                    balance.copy(el = (balance.el - deductedUnits).coerceAtLeast(0))
-                }
-                KarmyogiBalanceBucket.HPL -> {
-                    bucketName = "HPL"
-                    balance.copy(hpl = (balance.hpl - deductedUnits).coerceAtLeast(0))
-                }
+                KarmyogiBalanceBucket.CL -> { bucketName = "CL"; balance.copy(cl = (balance.cl - deductedUnits).coerceAtLeast(0)) }
+                KarmyogiBalanceBucket.RH -> { bucketName = "RH"; balance.copy(rh = (balance.rh - deductedUnits).coerceAtLeast(0)) }
+                KarmyogiBalanceBucket.EL -> { bucketName = "EL"; balance.copy(el = (balance.el - deductedUnits).coerceAtLeast(0)) }
+                KarmyogiBalanceBucket.HPL -> { bucketName = "HPL"; balance.copy(hpl = (balance.hpl - deductedUnits).coerceAtLeast(0)) }
                 KarmyogiBalanceBucket.NONE -> balance
             }
             balance = updatedBal
@@ -209,23 +301,18 @@ fun KarmyogiAttendanceScreen(
         val next = localEntries.toMutableMap().apply { put(targetDateIso, entry) }
         localEntries = next
         store.saveDayEntries(next)
-        if (targetDateIso == todayIso) isEditingToday = false
 
+        if (targetDateIso == todayIso) {
+            syncLiveToCloud(status = "LEAVE", leaveLabel = option.shortCode)
+        }
         matchedEmployee?.let { emp ->
             val backendCode = if (option.code == "OD") "OD" else "L"
-            val noteCombined = buildString {
-                append(option.titleGu)
-                if (notes.isNotBlank()) append(" — $notes")
-            }
-            onMarkAttendance(emp, targetDateIso, backendCode, emp.assignedDuty, noteCombined)
+            onMarkAttendance(emp, targetDateIso, backendCode, emp.assignedDuty, "${option.titleGu}${if (notes.isNotBlank()) " — $notes" else ""}")
         }
-
-        val msg = if (option.deductUnits == 2 && bucketName == "HPL") {
-            "${option.shortCode} નોંધાઈ ગઈ (2× HPL આપમેળે કપાયા)."
-        } else {
-            "${option.shortCode} રજા નોંધાઈ ગઈ."
-        }
-        onShowMessage(msg)
+        onShowMessage(
+            if (option.deductUnits == 2 && bucketName == "HPL") "${option.shortCode} નોંધાઈ ગઈ (2× HPL આપમેળે કપાયા)."
+            else "${option.shortCode} રજા નોંધાઈ ગઈ."
+        )
     }
 
     fun applyWeeklyOff(targetDateIso: String) {
@@ -240,6 +327,9 @@ fun KarmyogiAttendanceScreen(
         val next = localEntries.toMutableMap().apply { put(targetDateIso, entry) }
         localEntries = next
         store.saveDayEntries(next)
+        if (targetDateIso == todayIso) {
+            syncLiveToCloud(status = "WO", leaveLabel = "WO")
+        }
         matchedEmployee?.let { emp ->
             onMarkAttendance(emp, targetDateIso, "WO", emp.assignedDuty, "સાપ્તાહિક રજા (WO)")
         }
@@ -252,7 +342,10 @@ fun KarmyogiAttendanceScreen(
         val next = localEntries.toMutableMap().apply { remove(targetDateIso) }
         localEntries = next
         store.saveDayEntries(next)
-        if (targetDateIso == todayIso) isEditingToday = true
+        if (targetDateIso == todayIso) {
+            todayPunches = emptyList()
+            store.savePunchesForDate(todayIso, emptyList())
+        }
         onShowMessage("આ દિવસની સ્થાનિક નોંધ હટાવી દેવામાં આવી.")
     }
 
@@ -264,9 +357,27 @@ fun KarmyogiAttendanceScreen(
                 profile = updated
                 store.saveProfile(updated)
                 showProfileSheet = false
-                onShowMessage("પ્રોફાઈલ સેવ થઈ: ${updated.cadre.labelGu} • ${updated.gender.labelGu}")
+                if (todayPunches.isNotEmpty() || todayEntry != null) {
+                    syncLiveToCloud(
+                        status = liveStatus,
+                        leaveLabel = if (liveStatus == "LEAVE") todayEntry?.statusCode.orEmpty() else "",
+                        prof = updated
+                    )
+                }
+                onShowMessage("પ્રોફાઈલ સેવ થઈ ગઈ.")
             },
             onDismiss = { showProfileSheet = false }
+        )
+    }
+
+    pendingPunchType?.let { pType ->
+        KarmyogiPunchNoteSheet(
+            punchType = pType,
+            onConfirm = { reason ->
+                pendingPunchType = null
+                recordPunch(pType, reason)
+            },
+            onDismiss = { pendingPunchType = null }
         )
     }
 
@@ -307,7 +418,7 @@ fun KarmyogiAttendanceScreen(
             existingEntry = mergedEntries[dateIso],
             onMarkPresent = {
                 dayDetailDateIso = null
-                applyPresent(dateIso)
+                applyPresentCalendar(dateIso)
             },
             onOpenLeavePicker = {
                 dayDetailDateIso = null
@@ -330,7 +441,7 @@ fun KarmyogiAttendanceScreen(
             .fillMaxSize()
             .background(KarmyogiWarmIvory)
     ) {
-        // ─── 1. Compact Official Header (Top Bar) ────────────────────────────
+        // ─── 1. Compact Official Header (Unified HowToReg icon, NO Bell) ────
         Surface(
             color = KarmyogiCardWhite,
             shadowElevation = 2.dp,
@@ -340,7 +451,7 @@ fun KarmyogiAttendanceScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 2.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 2.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -354,7 +465,7 @@ fun KarmyogiAttendanceScreen(
                         )
                     }
 
-                    // Minimalist green & gold Gujarat Forest emblem badge
+                    // Unified person-with-checkmark icon (matches bottom nav bar)
                     Box(
                         modifier = Modifier
                             .size(34.dp)
@@ -364,8 +475,8 @@ fun KarmyogiAttendanceScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Park,
-                            contentDescription = "ગુજરાત વન વિભાગ",
+                            imageVector = Icons.Filled.HowToReg,
+                            contentDescription = "હાજરી પત્રક",
                             tint = KarmyogiHeritageGold,
                             modifier = Modifier.size(19.dp)
                         )
@@ -392,20 +503,20 @@ fun KarmyogiAttendanceScreen(
                         )
                     }
 
-                    // Profile gear icon labeled "પ્રોફાઈલ"
+                    // ONLY ⚙️ પ્રોફાઈલ button on the right (Notification bell removed)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { showProfileSheet = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                             .testTag("karmyogi_profile_button")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
                             contentDescription = "પ્રોફાઈલ",
                             tint = KarmyogiForestGreen,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                         Text(
                             text = "પ્રોફાઈલ",
@@ -416,32 +527,7 @@ fun KarmyogiAttendanceScreen(
                             maxLines = 1
                         )
                     }
-
-                    // Notification Bell Icon
-                    Box(contentAlignment = Alignment.TopEnd) {
-                        IconButton(
-                            onClick = onOpenNotifications,
-                            modifier = Modifier.testTag("karmyogi_notifications_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = "સૂચનાઓ",
-                                tint = KarmyogiForestGreen,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        if (unreadNotificationsCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 10.dp, end = 10.dp)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(KarmyogiHeritageGold)
-                            )
-                        }
-                    }
                 }
-                // Thin gold bottom border line (#B0892B)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -451,99 +537,394 @@ fun KarmyogiAttendanceScreen(
             }
         }
 
-        // Scrollable body
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // ─── 2. Date & Active Status Banner ──────────────────────────────
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = KarmyogiCardWhite,
-                border = BorderStroke(1.dp, KarmyogiBorder),
-                shadowElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+        // ─── 2. Role-Gated Switch (ONLY Admin / Super Admin / Officer) ──────
+        if (canViewLiveAdmin) {
+            Surface(color = KarmyogiCardWhite, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarToday,
-                            contentDescription = null,
-                            tint = KarmyogiHeritageGold,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Text(
-                            text = formatGujaratiFullDate(todayIso),
-                            fontFamily = NotoSansGujaratiFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
-                            color = KarmyogiTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    val myActive = activeViewTab == AttendanceViewTab.MY_ATTENDANCE
+                    val liveActive = activeViewTab == AttendanceViewTab.ADMIN_LIVE
+
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = KarmyogiStatusGreenBg
+                        color = if (myActive) KarmyogiForestGreen else KarmyogiWarmIvory,
+                        border = BorderStroke(1.dp, if (myActive) KarmyogiForestGreen else KarmyogiBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { activeViewTab = AttendanceViewTab.MY_ATTENDANCE }
+                            .testTag("karmyogi_tab_my_attendance")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(KarmyogiStatusGreen)
-                            )
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
                             Text(
-                                text = "સક્રિય",
+                                text = "મારી હાજરી",
                                 fontFamily = NotoSansGujaratiFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                color = KarmyogiStatusGreen
+                                fontSize = 13.sp,
+                                color = if (myActive) Color.White else KarmyogiForestGreen
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (liveActive) KarmyogiForestGreen else KarmyogiWarmIvory,
+                        border = BorderStroke(1.dp, if (liveActive) KarmyogiForestGreen else KarmyogiHeritageGold),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { activeViewTab = AttendanceViewTab.ADMIN_LIVE }
+                            .testTag("karmyogi_tab_admin_live")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                            Text(
+                                text = "સ્ટાફ લાઈવ (Admin)",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                                color = if (liveActive) Color.White else KarmyogiForestGreen
                             )
                         }
                     }
                 }
             }
+            HorizontalDivider(thickness = 0.8.dp, color = KarmyogiBorder)
+        }
 
-            // ─── 3. Main Prominent Card: 'આજની દૈનિક હાજરી' (1-Tap System) ───
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = KarmyogiCardWhite,
-                border = BorderStroke(1.dp, KarmyogiBorder),
-                shadowElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
+        // ─── 3. Main Content: My Attendance OR Admin Live Tracking ───────────
+        if (activeViewTab == AttendanceViewTab.ADMIN_LIVE && canViewLiveAdmin) {
+            KarmyogiAdminLiveView(todayIso = todayIso, modifier = Modifier.weight(1f))
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Thin gold top accent bar (#B0892B)
-                    Box(
+                // Date & Live Status Banner
+                val (bannerLabel, bannerBg, bannerColor) = when (liveStatus) {
+                    "IN" -> Triple("ફરજ પર (IN)", KarmyogiStatusGreenBg, KarmyogiStatusGreen)
+                    "LEAVE" -> Triple("રજા પર", Color(0xFFFFF8E6), KarmyogiHeritageGold)
+                    "WO" -> Triple("સાપ્તાહિક રજા", KarmyogiWarmIvory, KarmyogiTextMuted)
+                    else -> Triple("બહાર (OUT)", KarmyogiRustRedBg, KarmyogiRustRed)
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = KarmyogiCardWhite,
+                    border = BorderStroke(1.dp, KarmyogiBorder),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(3.5.dp)
-                            .background(KarmyogiHeritageGold)
-                    )
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = KarmyogiHeritageGold, modifier = Modifier.size(17.dp))
+                            Text(
+                                text = formatGujaratiFullDate(todayIso),
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                color = KarmyogiTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(shape = RoundedCornerShape(50), color = bannerBg) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(bannerColor))
+                                Text(
+                                    text = bannerLabel,
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = bannerColor
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Prominent Multi Punch In / Out Card
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = KarmyogiCardWhite,
+                    border = BorderStroke(1.dp, KarmyogiBorder),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(modifier = Modifier.fillMaxWidth().height(3.5.dp).background(KarmyogiHeritageGold))
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.HowToReg,
+                                        contentDescription = null,
+                                        tint = KarmyogiForestGreen,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Text(
+                                        text = "આજની દૈનિક હાજરી",
+                                        fontFamily = NotoSansGujaratiFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = KarmyogiForestGreen
+                                    )
+                                }
+                                Text(
+                                    text = "${profile.cadre.labelGu} • ${profile.gender.labelGu}",
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontSize = 11.sp,
+                                    color = KarmyogiTextMuted
+                                )
+                            }
+
+                            // Live Status & Total Active Hours Bar
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = KarmyogiWarmIvory,
+                                border = BorderStroke(0.8.dp, KarmyogiBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "હાલનું સ્ટેટસ",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontSize = 10.5.sp,
+                                            color = KarmyogiTextMuted
+                                        )
+                                        Text(
+                                            text = bannerLabel,
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            color = bannerColor
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "કુલ કામના કલાકો",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontSize = 10.5.sp,
+                                            color = KarmyogiTextMuted
+                                        )
+                                        Text(
+                                            text = formatDurationGu(totalActiveMinutes),
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            color = KarmyogiForestGreen
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Two large Punch In / Punch Out Buttons (Unlimited daily)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                // 1. ✓ પ્રવેશ નોંધો (Punch In) — Forest Green (#1B4332)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = KarmyogiForestGreen,
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 66.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { pendingPunchType = "IN" }
+                                        .testTag("karmyogi_punch_in_btn")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Check, contentDescription = "Punch In", tint = Color.White, modifier = Modifier.size(20.dp))
+                                        Text(
+                                            text = "✓ પ્રવેશ નોંધો",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "(Punch In)",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontSize = 10.5.sp,
+                                            color = Color.White.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
+
+                                // 2. → નિર્ગમન નોંધો (Punch Out) — Official Dark Rust/Red (#8C2D19)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = KarmyogiRustRed,
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 66.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { pendingPunchType = "OUT" }
+                                        .testTag("karmyogi_punch_out_btn")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Punch Out", tint = Color.White, modifier = Modifier.size(20.dp))
+                                        Text(
+                                            text = "→ નિર્ગમન નોંધો",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "(Punch Out)",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontSize = 10.5.sp,
+                                            color = Color.White.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Compact Leave Option Button
+                            OutlinedButton(
+                                onClick = { leavePickerDateIso = todayIso },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.2.dp, KarmyogiHeritageGold),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 46.dp)
+                                    .testTag("karmyogi_leave_btn")
+                            ) {
+                                Icon(Icons.Outlined.DateRange, contentDescription = null, tint = KarmyogiHeritageGold, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "રજા પર છું (Leave) • GCS Rules 2002",
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = KarmyogiForestGreen
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Daily Movement Log (Chronological Timeline)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = KarmyogiCardWhite,
+                    border = BorderStroke(1.dp, KarmyogiBorder),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Filled.HowToReg, contentDescription = null, tint = KarmyogiForestGreen, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "આજનો આવ-જાવ લોગ (${todayPunches.size})",
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = KarmyogiForestGreen
+                                )
+                            }
+                            if (todayPunches.isNotEmpty()) {
+                                Text(
+                                    text = formatDurationGu(totalActiveMinutes),
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp,
+                                    color = KarmyogiHeritageGold
+                                )
+                            }
+                        }
+
+                        if (todayPunches.isEmpty()) {
+                            Text(
+                                text = "દિવસમાં ગમે તેટલી વાર પ્રવેશ (In) / નિર્ગમન (Out) નોંધો — દરેક સમય અને GPS અહીં દેખાશે.",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontSize = 12.sp,
+                                color = KarmyogiTextMuted
+                            )
+                        } else {
+                            todayPunches.forEach { ev ->
+                                KarmyogiMovementTimelineRow(ev)
+                            }
+                        }
+                    }
+                }
+
+                // Compact Leave Balance Strip
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = KarmyogiCardWhite,
+                    border = BorderStroke(1.dp, KarmyogiBorder),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -551,311 +932,124 @@ fun KarmyogiAttendanceScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "આજની દૈનિક હાજરી",
+                                text = "રજા ખાતું (Leave Balance)",
                                 fontFamily = NotoSansGujaratiFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
+                                fontSize = 14.sp,
                                 color = KarmyogiForestGreen
                             )
                             Text(
-                                text = "${profile.cadre.labelGu} • ${profile.gender.labelGu}",
+                                text = "સુધારો",
                                 fontFamily = NotoSansGujaratiFontFamily,
-                                fontSize = 11.sp,
-                                color = KarmyogiTextMuted
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp,
+                                color = KarmyogiHeritageGold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showBalanceDialog = true }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
 
-                        if (todayEntry != null && !isEditingToday) {
-                            // Saved status badge with timestamp & small 'ફેરફાર કરો' button
-                            val isPresent = todayEntry.statusCode.equals("P", ignoreCase = true)
-                            val badgeColor = if (isPresent) KarmyogiStatusGreen else statusDotColor(todayEntry.statusCode)
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isPresent) KarmyogiStatusGreenBg else KarmyogiWarmIvory,
-                                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(CircleShape)
-                                                .background(badgeColor),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isPresent) Icons.Filled.Check else Icons.Outlined.EventAvailable,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = if (isPresent) "હાજરી નોંધાઈ ગઈ છે" else todayEntry.labelGu,
-                                                fontFamily = NotoSansGujaratiFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 14.5.sp,
-                                                color = KarmyogiForestGreen
-                                            )
-                                            val stampText = buildString {
-                                                if (todayEntry.timestampDisplay.isNotBlank()) append("સમય: ${todayEntry.timestampDisplay}")
-                                                if (todayEntry.deductedAmount > 0) {
-                                                    if (isNotEmpty()) append(" • ")
-                                                    append("${todayEntry.deductedAmount}× ${todayEntry.deductedBucket} કપાયા")
-                                                }
-                                            }.ifBlank { "આજની નોંધ સુરક્ષિત છે" }
-                                            Text(
-                                                text = stampText,
-                                                fontFamily = NotoSansGujaratiFontFamily,
-                                                fontSize = 11.5.sp,
-                                                color = KarmyogiTextMuted
-                                            )
-                                            if (todayEntry.gpsSummary.isNotBlank()) {
-                                                Text(
-                                                    text = todayEntry.gpsSummary,
-                                                    fontFamily = NotoSansGujaratiFontFamily,
-                                                    fontSize = 10.5.sp,
-                                                    color = KarmyogiStatusGreen
-                                                )
-                                            }
-                                        }
-                                    }
-                                    OutlinedButton(
-                                        onClick = { isEditingToday = true },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, KarmyogiHeritageGold),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier
-                                            .heightIn(min = 38.dp)
-                                            .testTag("karmyogi_edit_today_btn")
-                                    ) {
-                                        Text(
-                                            text = "ફેરફાર કરો",
-                                            fontFamily = NotoSansGujaratiFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.5.sp,
-                                            color = KarmyogiForestGreen,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            // Two large, clean, high-contrast 1-Tap Buttons
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                // 1. ✓ હાજર છું (Present) — Solid Forest Green (#1B4332)
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = KarmyogiForestGreen,
-                                    shadowElevation = 2.dp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable { applyPresent(todayIso) }
-                                        .testTag("karmyogi_present_btn")
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 15.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.16f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = "હાજર",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "✓ હાજર છું (Present)",
-                                                fontFamily = NotoSansGujaratiFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.5.sp,
-                                                color = Color.White
-                                            )
-                                            Text(
-                                                text = "એક ટેપમાં સીધી હાજરી નોંધો",
-                                                fontFamily = NotoSansGujaratiFontFamily,
-                                                fontSize = 11.5.sp,
-                                                color = Color.White.copy(alpha = 0.85f)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // 2. રજા પર છું (Leave) — Crisp White with Heritage Gold border (#B0892B)
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = KarmyogiCardWhite,
-                                    border = BorderStroke(1.5.dp, KarmyogiHeritageGold),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable { leavePickerDateIso = todayIso }
-                                        .testTag("karmyogi_leave_btn")
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 15.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(KarmyogiHeritageGold.copy(alpha = 0.12f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.DateRange,
-                                                contentDescription = "રજા",
-                                                tint = KarmyogiHeritageGold,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "રજા પર છું (Leave)",
-                                                fontFamily = NotoSansGujaratiFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.5.sp,
-                                                color = KarmyogiForestGreen
-                                            )
-                                            Text(
-                                                text = "CL, RH, EL, HPL અથવા વિશેષ રજા",
-                                                fontFamily = NotoSansGujaratiFontFamily,
-                                                fontSize = 11.5.sp,
-                                                color = KarmyogiTextMuted
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Subtle verification pill strip beneath buttons
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = KarmyogiWarmIvory,
-                            border = BorderStroke(0.8.dp, KarmyogiBorder),
-                            modifier = Modifier.align(Alignment.CenterHorizontally)
-                        ) {
-                            Text(
-                                text = "• GPS અને બાયોમેટ્રિક ચકાસણી સાથે",
-                                fontFamily = NotoSansGujaratiFontFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = KarmyogiTextMuted,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                            )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LeaveBalanceMiniBox("CL", balance.cl, KarmyogiHeritageGold, Modifier.weight(1f)) { showBalanceDialog = true }
+                            LeaveBalanceMiniBox("RH", balance.rh, KarmyogiAmber, Modifier.weight(1f)) { showBalanceDialog = true }
+                            LeaveBalanceMiniBox("EL", balance.el, KarmyogiBlue, Modifier.weight(1f)) { showBalanceDialog = true }
+                            LeaveBalanceMiniBox("HPL", balance.hpl, KarmyogiTeal, Modifier.weight(1f)) { showBalanceDialog = true }
                         }
                     }
                 }
-            }
 
-            // ─── 4. Compact 'રજા ખાતું (Leave Balance)' Strip ────────────────
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = KarmyogiCardWhite,
-                border = BorderStroke(1.dp, KarmyogiBorder),
-                shadowElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth()
+                // Monthly Calendar Card
+                KarmyogiMonthlyCalendarCard(
+                    year = displayedYear,
+                    monthZeroBased = displayedMonth,
+                    todayIso = todayIso,
+                    entries = mergedEntries,
+                    onPrevMonth = {
+                        if (displayedMonth == 0) { displayedMonth = 11; displayedYear -= 1 } else displayedMonth -= 1
+                    },
+                    onNextMonth = {
+                        if (displayedMonth == 11) { displayedMonth = 0; displayedYear += 1 } else displayedMonth += 1
+                    },
+                    onDateClick = { dayDetailDateIso = it }
+                )
+
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun KarmyogiMovementTimelineRow(event: KarmyogiPunchEvent) {
+    val isIn = event.type.equals("IN", ignoreCase = true)
+    val accent = if (isIn) KarmyogiStatusGreen else KarmyogiRustRed
+    val bg = if (isIn) KarmyogiStatusGreenBg else KarmyogiRustRedBg
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = KarmyogiWarmIvory,
+        border = BorderStroke(0.8.dp, KarmyogiBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(28.dp).clip(CircleShape).background(bg),
+                contentAlignment = Alignment.Center
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Icon(
+                    imageVector = if (isIn) Icons.Filled.Check else Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = if (isIn) "IN" else "OUT",
+                    tint = accent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Text(
+                        text = if (isIn) "પ્રવેશ (IN)" else "નિર્ગમન (OUT)",
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = accent
+                    )
+                    if (event.reason.isNotBlank()) {
                         Text(
-                            text = "રજા ખાતું (Leave Balance)",
+                            text = "• ${event.reason}",
                             fontFamily = NotoSansGujaratiFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = KarmyogiForestGreen
-                        )
-                        Text(
-                            text = "સુધારો",
-                            fontFamily = NotoSansGujaratiFontFamily,
-                            fontWeight = FontWeight.SemiBold,
                             fontSize = 11.5.sp,
-                            color = KarmyogiHeritageGold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { showBalanceDialog = true }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = KarmyogiTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LeaveBalanceMiniBox("CL", balance.cl, KarmyogiHeritageGold, Modifier.weight(1f)) { showBalanceDialog = true }
-                        LeaveBalanceMiniBox("RH", balance.rh, KarmyogiAmber, Modifier.weight(1f)) { showBalanceDialog = true }
-                        LeaveBalanceMiniBox("EL", balance.el, KarmyogiBlue, Modifier.weight(1f)) { showBalanceDialog = true }
-                        LeaveBalanceMiniBox("HPL", balance.hpl, KarmyogiTeal, Modifier.weight(1f)) { showBalanceDialog = true }
-                    }
+                }
+                if (event.gpsSummary.isNotBlank()) {
+                    Text(
+                        text = event.gpsSummary,
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontSize = 10.5.sp,
+                        color = KarmyogiTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-
-            // ─── 5. Clean Monthly Calendar Card ──────────────────────────────
-            KarmyogiMonthlyCalendarCard(
-                year = displayedYear,
-                monthZeroBased = displayedMonth,
-                todayIso = todayIso,
-                entries = mergedEntries,
-                onPrevMonth = {
-                    if (displayedMonth == 0) {
-                        displayedMonth = 11
-                        displayedYear -= 1
-                    } else {
-                        displayedMonth -= 1
-                    }
-                },
-                onNextMonth = {
-                    if (displayedMonth == 11) {
-                        displayedMonth = 0
-                        displayedYear += 1
-                    } else {
-                        displayedMonth += 1
-                    }
-                },
-                onDateClick = { dateIso ->
-                    dayDetailDateIso = dateIso
-                }
+            Text(
+                text = event.timeDisplay,
+                fontFamily = NotoSansGujaratiFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = KarmyogiForestGreen
             )
-
-            Spacer(Modifier.height(6.dp))
         }
     }
 }
@@ -883,31 +1077,11 @@ private fun LeaveBalanceMiniBox(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-                Text(
-                    text = label,
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                    color = KarmyogiTextMuted
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+                Text(text = label, fontFamily = NotoSansGujaratiFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = KarmyogiTextMuted)
             }
-            Text(
-                text = value.toString(),
-                fontFamily = NotoSansGujaratiFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.5.sp,
-                color = KarmyogiTextPrimary
-            )
+            Text(text = value.toString(), fontFamily = NotoSansGujaratiFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = KarmyogiTextPrimary)
         }
     }
 }
@@ -923,19 +1097,14 @@ private fun KarmyogiMonthlyCalendarCard(
     onDateClick: (String) -> Unit
 ) {
     val weekdaysGu = listOf("સોમ", "મંગળ", "બુધ", "ગુરુ", "શુક્ર", "શનિ", "રવિ")
-
     val cal = remember(year, monthZeroBased) {
         Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, monthZeroBased)
-            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.YEAR, year); set(Calendar.MONTH, monthZeroBased); set(Calendar.DAY_OF_MONTH, 1)
         }
     }
     val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    // Convert Sunday=1..Saturday=7 into Monday=0..Sunday=6
     val firstDayOffset = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
-    val totalCells = firstDayOffset + daysInMonth
-    val weeksCount = (totalCells + 6) / 7
+    val weeksCount = (firstDayOffset + daysInMonth + 6) / 7
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -944,42 +1113,16 @@ private fun KarmyogiMonthlyCalendarCard(
         shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Month Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 IconButton(onClick = onPrevMonth) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "ગયા મહિને",
-                        tint = KarmyogiForestGreen
-                    )
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "ગયા મહિને", tint = KarmyogiForestGreen)
                 }
-                Text(
-                    text = "${gujaratiMonthName(monthZeroBased)} $year",
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.5.sp,
-                    color = KarmyogiForestGreen
-                )
+                Text(text = "${gujaratiMonthName(monthZeroBased)} $year", fontFamily = NotoSansGujaratiFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = KarmyogiForestGreen)
                 IconButton(onClick = onNextMonth) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "આગળના મહિને",
-                        tint = KarmyogiForestGreen
-                    )
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "આગળના મહિને", tint = KarmyogiForestGreen)
                 }
             }
-
-            // Weekday headers
             Row(modifier = Modifier.fillMaxWidth()) {
                 weekdaysGu.forEachIndexed { idx, wd ->
                     Text(
@@ -993,47 +1136,27 @@ private fun KarmyogiMonthlyCalendarCard(
                     )
                 }
             }
-
-            // Calendar Grid
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (week in 0 until weeksCount) {
                     Row(modifier = Modifier.fillMaxWidth()) {
                         for (dow in 0 until 7) {
-                            val cellIndex = week * 7 + dow
-                            val dayNum = cellIndex - firstDayOffset + 1
+                            val dayNum = (week * 7 + dow) - firstDayOffset + 1
                             if (dayNum < 1 || dayNum > daysInMonth) {
                                 Spacer(modifier = Modifier.weight(1f).height(44.dp))
                             } else {
                                 val iso = String.format(Locale.US, "%04d-%02d-%02d", year, monthZeroBased + 1, dayNum)
                                 val isToday = iso == todayIso
                                 val entry = entries[iso]
-
                                 Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onDateClick(iso) }
-                                        .testTag("karmyogi_cal_day_$dayNum"),
+                                    modifier = Modifier.weight(1f).height(44.dp).clip(CircleShape).clickable { onDateClick(iso) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .then(
-                                                if (isToday) {
-                                                    Modifier.border(1.8.dp, KarmyogiForestGreen, CircleShape)
-                                                } else {
-                                                    Modifier
-                                                }
-                                            ),
+                                        modifier = Modifier.size(36.dp).clip(CircleShape)
+                                            .then(if (isToday) Modifier.border(1.8.dp, KarmyogiForestGreen, CircleShape) else Modifier),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                             Text(
                                                 text = dayNum.toString(),
                                                 fontFamily = NotoSansGujaratiFontFamily,
@@ -1046,13 +1169,7 @@ private fun KarmyogiMonthlyCalendarCard(
                                                 }
                                             )
                                             if (entry != null) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .padding(top = 2.dp)
-                                                        .size(5.5.dp)
-                                                        .clip(CircleShape)
-                                                        .background(statusDotColor(entry.statusCode))
-                                                )
+                                                Box(modifier = Modifier.padding(top = 2.dp).size(5.5.dp).clip(CircleShape).background(statusDotColor(entry.statusCode)))
                                             }
                                         }
                                     }
@@ -1062,22 +1179,13 @@ private fun KarmyogiMonthlyCalendarCard(
                     }
                 }
             }
-
             HorizontalDivider(thickness = 0.8.dp, color = KarmyogiBorder)
-
-            // Compact color legend row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 CalendarLegendItem("P (હાજર)", KarmyogiStatusGreen)
                 CalendarLegendItem("CL", KarmyogiHeritageGold)
                 CalendarLegendItem("RH", KarmyogiAmber)
                 CalendarLegendItem("EL", KarmyogiBlue)
-                CalendarLegendItem("LWP", KarmyogiRed)
+                CalendarLegendItem("LWP", KarmyogiRustRed)
             }
         }
     }
@@ -1085,21 +1193,8 @@ private fun KarmyogiMonthlyCalendarCard(
 
 @Composable
 private fun CalendarLegendItem(label: String, dotColor: Color) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Text(
-            text = label,
-            fontFamily = NotoSansGujaratiFontFamily,
-            fontSize = 10.5.sp,
-            color = KarmyogiTextMuted
-        )
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+        Text(text = label, fontFamily = NotoSansGujaratiFontFamily, fontSize = 10.5.sp, color = KarmyogiTextMuted)
     }
 }

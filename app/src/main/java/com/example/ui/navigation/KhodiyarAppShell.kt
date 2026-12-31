@@ -1201,14 +1201,13 @@ private fun AuthenticatedFieldShell(
 
                             MainTab.ATTENDANCE -> com.example.ui.staff.KarmyogiAttendanceScreen(
                                 session = session,
+                                currentUserId = currentUserId,
+                                canViewLiveAdmin = effectiveAccessLevel == AccessLevel.SUPER_ADMIN ||
+                                    effectiveAccessLevel == AccessLevel.ADMIN ||
+                                    effectiveAccessLevel == AccessLevel.OFFICER,
                                 employees = employees,
                                 attendance = attendance,
-                                unreadNotificationsCount = notifications.count { !it.read },
                                 onBack = { switchToMainTab(MainTab.HOME) },
-                                onOpenNotifications = {
-                                    currentTab = MainTab.MORE
-                                    activeMoreModule = MoreModule.NOTIFICATIONS
-                                },
                                 onMarkAttendance = { emp, date, status, duty, notes ->
                                     viewModel.markAttendance(emp, date, status, duty, notes)
                                 },

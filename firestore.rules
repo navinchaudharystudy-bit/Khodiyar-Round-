@@ -856,5 +856,35 @@ service cloud.firestore {
                                isOptionalNumber(incoming(), 'updatedAtMillis');
       allow delete: if isValidId(userId) && isOwner(userId);
     }
+
+    // --- Karmyogi HRMS Multi Punch In/Out & Live Admin Tracking (Non-destructive) ---
+    match /karmyogi_punch_status/{docId} {
+      allow get, list: if isSignedIn() && (
+        isAdminOrForester() ||
+        resource.data.get('ownerUid', '') == request.auth.uid
+      );
+      allow create, update: if isValidId(docId) && isSignedIn() &&
+                               incoming().get('ownerUid', '') == request.auth.uid &&
+                               isRequiredString(incoming(), 'dateIso', 8, 20) &&
+                               optStr(incoming(), 'displayName', 160) &&
+                               optStr(incoming(), 'designation', 120) &&
+                               optStr(incoming(), 'hrmsId', 80) &&
+                               optStr(incoming(), 'mobileNumber', 30) &&
+                               optStr(incoming(), 'division', 120) &&
+                               optStr(incoming(), 'rangeName', 120) &&
+                               optStr(incoming(), 'roundName', 120) &&
+                               optStr(incoming(), 'beatName', 120) &&
+                               (!('currentStatus' in incoming()) || incoming().currentStatus in ['IN', 'OUT', 'LEAVE', 'WO']) &&
+                               optStr(incoming(), 'leaveLabel', 160) &&
+                               optStr(incoming(), 'lastPunchTime', 40) &&
+                               optStr(incoming(), 'lastGpsSummary', 200) &&
+                               isOptionalNumber(incoming(), 'totalActiveMinutes') &&
+                               optStr(incoming(), 'punchesJson', 60000) &&
+                               isOptionalNumber(incoming(), 'updatedAtMillis');
+      allow delete: if isValidId(docId) && isSignedIn() && (
+        isSuperAdmin() ||
+        existing().get('ownerUid', '') == request.auth.uid
+      );
+    }
   }
 }
