@@ -26,8 +26,8 @@ import com.example.ui.sarthi.SarthiPalette
 import com.example.ui.theme.NotoSansGujaratiFontFamily
 
 enum class NavinAiUnifiedTab {
-    SMART_AGENT,  // સ્માર્ટ એજન્ટ (Default active dark green)
-    GENERAL_CHAT  // સામાન્ય ચેટ
+    SMART_AGENT,  // સ્માર્ટ એજન્ટ (LEFT tab — 2x2 Specialist Agent Grid)
+    GENERAL_CHAT  // સામાન્ય ચેટ (RIGHT tab — Default active #3E7A5D)
 }
 
 /**
@@ -64,7 +64,7 @@ fun NavinAiUnifiedHub(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
-    var activeTab by remember { mutableStateOf(NavinAiUnifiedTab.SMART_AGENT) }
+    var activeTab by remember { mutableStateOf(NavinAiUnifiedTab.GENERAL_CHAT) }
     var legacySessions by remember { mutableStateOf<List<NavinAiChatSessionRecord>>(emptyList()) }
 
     LaunchedEffect(activeTab, navinAiMessages.size) {
@@ -147,19 +147,15 @@ private fun NavinAiModeSegmentedSwitch(
     activeTab: NavinAiUnifiedTab,
     onSelectTab: (NavinAiUnifiedTab) -> Unit
 ) {
-    Surface(
-        color = palette.headerSurface,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (palette.isDark) palette.background else com.example.ui.sarthi.SarthiSwitchTrack.copy(alpha = 0.80f),
-                border = BorderStroke(0.8.dp, palette.border.copy(alpha = 0.65f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 9.dp)
-            ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = if (palette.isDark) palette.background else com.example.ui.sarthi.SarthiSwitchTrack,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(top = 2.dp, bottom = 12.dp)
+        ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -238,7 +234,5 @@ private fun NavinAiModeSegmentedSwitch(
                     }
                 }
             }
-            HorizontalDivider(thickness = 0.8.dp, color = com.example.ui.sarthi.SarthiRoyalGold.copy(alpha = 0.35f))
         }
     }
-}

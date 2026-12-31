@@ -52,11 +52,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -276,7 +280,7 @@ fun SarthiAiScreen(
         if (palette.isDark) {
             Brush.verticalGradient(listOf(palette.background, palette.background))
         } else {
-            Brush.verticalGradient(listOf(SarthiAlabasterTop, SarthiIvoryBg, SarthiAlabasterBottom))
+            Brush.verticalGradient(listOf(SarthiIvoryBg, SarthiIvoryBg))
         }
     }
 
@@ -290,28 +294,78 @@ fun SarthiAiScreen(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            // ─── 1. Compact Official Header (Top Bar) ────────────────────────
-            SarthiOfficialHeader(
-                palette = palette,
-                title = headerTitle,
-                language = state.settings.language,
-                showLanguageMenu = showLanguageMenu,
-                isAudioActive = speakingMessageId != null || state.settings.autoSpeakReplies,
-                onBack = onBack,
-                onToggleLanguageMenu = { showLanguageMenu = !showLanguageMenu },
-                onSelectLanguage = { lang ->
-                    vm.setLanguage(lang)
-                    showLanguageMenu = false
-                },
-                onVoiceToggle = { showVoiceSheet = true },
-                onOpenHistory = { showHistoryDrawer = true },
-                onToggleTheme = { vm.toggleDarkMode() },
-                hasBottomSwitch = modeSwitchBar != null
-            )
+            // ─── 1. Smooth Curved Official White Header + Integrated Mode Switch ─
+            val curvedCorner = 24.dp
+            val curvedShape = RoundedCornerShape(bottomStart = curvedCorner, bottomEnd = curvedCorner)
+            val goldBottomStroke = SarthiRoyalGold.copy(alpha = 0.70f)
+            Surface(
+                color = palette.headerSurface,
+                shape = curvedShape,
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawWithContent {
+                        drawContent()
+                        val strokePx = 1.5.dp.toPx()
+                        val half = strokePx / 2f
+                        val r = curvedCorner.toPx()
+                        val path = Path().apply {
+                            moveTo(half, size.height - r)
+                            arcTo(
+                                rect = Rect(
+                                    left = half,
+                                    top = size.height - 2f * r + half,
+                                    right = 2f * r - half,
+                                    bottom = size.height - half
+                                ),
+                                startAngleDegrees = 180f,
+                                sweepAngleDegrees = -90f,
+                                forceMoveTo = false
+                            )
+                            lineTo(size.width - r, size.height - half)
+                            arcTo(
+                                rect = Rect(
+                                    left = size.width - 2f * r + half,
+                                    top = size.height - 2f * r + half,
+                                    right = size.width - half,
+                                    bottom = size.height - half
+                                ),
+                                startAngleDegrees = 90f,
+                                sweepAngleDegrees = -90f,
+                                forceMoveTo = false
+                            )
+                        }
+                        drawPath(
+                            path = path,
+                            color = goldBottomStroke,
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SarthiOfficialHeader(
+                        palette = palette,
+                        title = headerTitle,
+                        language = state.settings.language,
+                        showLanguageMenu = showLanguageMenu,
+                        isAudioActive = speakingMessageId != null || state.settings.autoSpeakReplies,
+                        onBack = onBack,
+                        onToggleLanguageMenu = { showLanguageMenu = !showLanguageMenu },
+                        onSelectLanguage = { lang ->
+                            vm.setLanguage(lang)
+                            showLanguageMenu = false
+                        },
+                        onVoiceToggle = { showVoiceSheet = true },
+                        onOpenHistory = { showHistoryDrawer = true },
+                        onToggleTheme = { vm.toggleDarkMode() },
+                        hasBottomSwitch = modeSwitchBar != null
+                    )
 
-            // Segmented Mode Switch ("સામાન્ય ચેટ" | "સ્માર્ટ એજન્ટ") right below header
-            if (modeSwitchBar != null) {
-                modeSwitchBar(palette)
+                    // Segmented Mode Switch ("સ્માર્ટ એજન્ટ" | "સામાન્ય ચેટ") integrated inside curved header
+                    if (modeSwitchBar != null) {
+                        modeSwitchBar(palette)
+                    }
+                }
             }
 
             if (customBody != null) {
@@ -548,8 +602,8 @@ private fun SarthiOfficialHeader(
     )
 
     Surface(
-        color = palette.headerSurface,
-        shadowElevation = if (hasBottomSwitch) 0.dp else 2.dp,
+        color = Color.Transparent,
+        shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -687,9 +741,6 @@ private fun SarthiOfficialHeader(
                     )
                 }
             }
-            if (!hasBottomSwitch) {
-                HorizontalDivider(thickness = 0.75.dp, color = palette.border.copy(alpha = 0.65f))
-            }
         }
     }
 }
@@ -770,7 +821,7 @@ internal fun NavinAiDockedPromptChips(
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp)
-            .padding(top = 4.dp, bottom = 6.dp),
+            .padding(top = 4.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1094,8 +1145,7 @@ private fun SarthiFloatingComposer(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color.Transparent)
-            .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Pending attachment or loading pill

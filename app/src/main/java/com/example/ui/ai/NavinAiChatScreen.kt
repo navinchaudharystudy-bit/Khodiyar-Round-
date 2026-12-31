@@ -763,8 +763,8 @@ fun NavinAiChatScreen(
                 .fillMaxWidth()
                 .background(canvasBg)
                 .then(if (showEmbeddedHeader) Modifier.imePadding() else Modifier)
-                .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (attachedPhotoPath.isNotBlank() || !attachedPdfBase64.isNullOrBlank()) {
                 Row(
