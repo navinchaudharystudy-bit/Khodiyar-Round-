@@ -48,14 +48,13 @@ import com.example.ui.theme.SosEmergencyRed
 @Composable
 internal fun SettingsHubHeader(
     title: String = "સેટિંગ્સ",
-    subtitle: String = "પ્રોફાઈલ, એકાઉન્ટ, PIN, બેકઅપ અને સુરક્ષા",
     isDark: Boolean,
     onBack: () -> Unit
 ) {
     val headerBg = if (isDark) SarthiDarkCard else Color.White
-    val titleColor = if (isDark) SarthiDarkText else SarthiForestGreenSoft
-    val subtitleColor = if (isDark) SarthiDarkTextMuted else SarthiRoyalGold
-    val iconTint = if (isDark) Color(0xFF74C69D) else SarthiForestGreen
+    val titleColor = if (isDark) SarthiDarkText else Color(0xFF143627)
+    val dividerColor = if (isDark) SarthiDarkBorder else Color(0xFFE8E5DC)
+    val iconTint = if (isDark) Color(0xFF74C69D) else Color(0xFF143627)
 
     Column(
         modifier = Modifier
@@ -65,7 +64,7 @@ internal fun SettingsHubHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -78,30 +77,19 @@ internal fun SettingsHubHeader(
                     tint = iconTint
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = subtitleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = title,
+                fontFamily = NotoSansGujaratiFontFamily,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         HorizontalDivider(
-            thickness = 1.5.dp,
-            color = SarthiRoyalGold.copy(alpha = if (isDark) 0.55f else 0.70f)
+            thickness = 1.dp,
+            color = dividerColor
         )
     }
 }
@@ -214,7 +202,7 @@ internal fun SettingsHubScreen(
                     icon = Icons.Filled.ManageAccounts,
                     iconBg = SarthiForestGreen.copy(alpha = if (isDark) 0.28f else 0.12f),
                     iconTint = iconGreen,
-                    title = "સ્ટાફ પ્રોફાઈલ અને સેટિંગ્સ",
+                    title = "પ્રોફાઈલ",
                     subtitle = "ભૂમિકા, 4-અંક PIN સુરક્ષા, ડાર્ક મોડ અને લોગઆઉટ",
                     titleColor = titleColor,
                     subtitleColor = mutedColor,

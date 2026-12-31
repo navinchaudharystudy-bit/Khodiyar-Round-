@@ -103,9 +103,18 @@ private enum class MainTab(
     HOME("હોમ", Icons.Filled.Home, Icons.Outlined.Home),
     ATTENDANCE("હાજરી", Icons.Filled.HowToReg, Icons.Outlined.HowToReg),
     NAVIN_AI("Navin AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
-    DIARY("ડાયરી", Icons.Filled.MenuBook, Icons.Outlined.MenuBook),
-    MORE("વધુ", Icons.Filled.GridView, Icons.Outlined.GridView)
+    CAMERA("કેમેરો", Icons.Filled.PhotoCamera, Icons.Outlined.PhotoCamera),
+    MORE("વધુ", Icons.Filled.GridView, Icons.Outlined.GridView),
+    DIARY("ડાયરી", Icons.Filled.MenuBook, Icons.Outlined.MenuBook)
 }
+
+private val persistentBottomTabs = listOf(
+    MainTab.HOME,
+    MainTab.ATTENDANCE,
+    MainTab.NAVIN_AI,
+    MainTab.CAMERA,
+    MainTab.MORE
+)
 
 @Composable
 fun KhodiyarRoundRootApp() {
@@ -550,6 +559,21 @@ private fun AuthenticatedFieldShell(
     var activeMoreModule by remember { mutableStateOf<MoreModule?>(null) }
 
     fun switchToMainTab(tab: MainTab) {
+        if (tab == MainTab.CAMERA) {
+            // Open existing full-screen GPS & Watermark Camera without replacing currentTab
+            // so pressing BACK inside the camera returns cleanly to the previously active tab.
+            showSosOverlay = false
+            showPbrOverlay = false
+            showLionIdOverlay = false
+            showStaffGpsOverlay = false
+            showHierarchyOverlay = false
+            showStaffTreeOverlay = false
+            showSmartMeasureOverlay = false
+            showDigitalFootprintOverlay = false
+            showRegistersOverlay = false
+            showGpsCameraOverlay = true
+            return
+        }
         showSosOverlay = false
         showPbrOverlay = false
         showLionIdOverlay = false
@@ -610,72 +634,82 @@ private fun AuthenticatedFieldShell(
             topBar = {},
             bottomBar = {
                 if (!useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
-                    NavigationBar(
-                        containerColor = Color.White,
-                        tonalElevation = 1.dp,
-                        windowInsets = NavigationBarDefaults.windowInsets
-                    ) {
-                        MainTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            val isCenterAi = tab == MainTab.NAVIN_AI
-                            val tabLabel = tab.label
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { switchToMainTab(tab) },
-                                icon = {
-                                    if (isCenterAi) {
-                                        NavinAiLogo(
-                                            size = 28.dp,
-                                            contentDescription = tabLabel
-                                        )
-                                    } else {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = Color(0xFFB58D31).copy(alpha = 0.28f)
+                        )
+                        NavigationBar(
+                            containerColor = Color.White,
+                            tonalElevation = 1.dp,
+                            windowInsets = NavigationBarDefaults.windowInsets
+                        ) {
+                            persistentBottomTabs.forEach { tab ->
+                                val selected = if (tab == MainTab.CAMERA) {
+                                    showGpsCameraOverlay
+                                } else {
+                                    !showGpsCameraOverlay && currentTab == tab
+                                }
+                                val isCenterAi = tab == MainTab.NAVIN_AI
+                                val tabLabel = tab.label
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { switchToMainTab(tab) },
+                                    icon = {
+                                        if (isCenterAi) {
+                                            NavinAiLogo(
+                                                size = 28.dp,
                                                 contentDescription = tabLabel
                                             )
-                                            if (selected && tab == MainTab.ATTENDANCE) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(5.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(0xFFB0892B))
+                                        } else {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = tabLabel
                                                 )
+                                                if (selected && tab == MainTab.ATTENDANCE) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(5.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(0xFFB58D31))
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
-                                },
-                                label = {
-                                    Text(
-                                        text = tabLabel,
-                                        fontFamily = NotoSansGujaratiFontFamily,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (isCenterAi || selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                colors = if (isCenterAi) {
-                                    NavigationBarItemDefaults.colors(
-                                        indicatorColor = Color.Transparent,
-                                        selectedTextColor = Color(0xFF3E7A5D),
-                                        unselectedTextColor = Color(0xFF3E7A5D).copy(alpha = 0.85f)
-                                    )
-                                } else {
-                                    NavigationBarItemDefaults.colors(
-                                        selectedIconColor = OfficialDeepForestGreen,
-                                        selectedTextColor = OfficialDeepForestGreen,
-                                        indicatorColor = OfficialDeepForestGreen.copy(alpha = 0.10f),
-                                        unselectedIconColor = OfficialCharcoalGreen.copy(alpha = 0.65f),
-                                        unselectedTextColor = OfficialCharcoalGreen.copy(alpha = 0.72f)
-                                    )
-                                },
-                                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                            )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tabLabel,
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = if (isCenterAi || selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = if (isCenterAi) {
+                                        NavigationBarItemDefaults.colors(
+                                            indicatorColor = Color.Transparent,
+                                            selectedTextColor = Color(0xFF3E7A5D),
+                                            unselectedTextColor = Color(0xFF3E7A5D).copy(alpha = 0.85f)
+                                        )
+                                    } else {
+                                        NavigationBarItemDefaults.colors(
+                                            selectedIconColor = Color(0xFF3E7A5D),
+                                            selectedTextColor = Color(0xFF3E7A5D),
+                                            indicatorColor = Color(0xFF3E7A5D).copy(alpha = 0.12f),
+                                            unselectedIconColor = OfficialCharcoalGreen.copy(alpha = 0.65f),
+                                            unselectedTextColor = OfficialCharcoalGreen.copy(alpha = 0.72f)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }
@@ -702,8 +736,12 @@ private fun AuthenticatedFieldShell(
                 ) {
                 if (useNavigationRail && !showSosOverlay && !showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
                     NavigationRail(containerColor = Color.White) {
-                        MainTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
+                        persistentBottomTabs.forEach { tab ->
+                            val selected = if (tab == MainTab.CAMERA) {
+                                showGpsCameraOverlay
+                            } else {
+                                !showGpsCameraOverlay && currentTab == tab
+                            }
                             val isCenterAi = tab == MainTab.NAVIN_AI
                             val tabLabel = tab.label
                             NavigationRailItem(
@@ -734,9 +772,9 @@ private fun AuthenticatedFieldShell(
                                     )
                                 },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = OfficialDeepForestGreen,
-                                    selectedTextColor = OfficialDeepForestGreen,
-                                    indicatorColor = OfficialDeepForestGreen.copy(alpha = 0.10f),
+                                    selectedIconColor = Color(0xFF3E7A5D),
+                                    selectedTextColor = Color(0xFF3E7A5D),
+                                    indicatorColor = Color(0xFF3E7A5D).copy(alpha = 0.12f),
                                     unselectedIconColor = OfficialCharcoalGreen.copy(alpha = 0.65f),
                                     unselectedTextColor = OfficialCharcoalGreen.copy(alpha = 0.72f)
                                 ),
@@ -1220,6 +1258,8 @@ private fun AuthenticatedFieldShell(
                                 },
                                 onShowMessage = { viewModel.showMessage(it) }
                             )
+
+                            MainTab.CAMERA -> Unit
 
                             MainTab.DIARY -> DailyDiaryScreen(
                                 session = session,

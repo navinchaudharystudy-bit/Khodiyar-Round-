@@ -506,20 +506,19 @@ fun KarmyogiAttendanceScreen(
                         )
                     }
 
-                    // Unified person-with-checkmark icon (matches bottom nav bar)
+                    // Unified person-with-checkmark outline icon (matches bottom nav bar)
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(KarmyogiForestGreen)
-                            .border(1.5.dp, KarmyogiHeritageGold, CircleShape),
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFFE6ECE9)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.HowToReg,
+                            imageVector = Icons.Outlined.HowToReg,
                             contentDescription = "હાજરી પત્રક",
-                            tint = KarmyogiHeritageGold,
-                            modifier = Modifier.size(19.dp)
+                            tint = Color(0xFF3E7A5D),
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                     Spacer(Modifier.width(9.dp))
