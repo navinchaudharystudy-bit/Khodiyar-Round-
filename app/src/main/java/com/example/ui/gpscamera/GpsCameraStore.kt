@@ -99,7 +99,7 @@ object GpsCameraStore {
             officerName = savedOfficer?.takeIf { it.isNotBlank() } ?: defaultOfficerName.ifBlank { "N.K. Chaudhari" },
             beatNameOverride = p.getString("beat_override", "").orEmpty(),
             silentShutter = p.getBoolean("silent_shutter", false),
-            decimalPlaces = p.getInt("decimal_places", 7).coerceIn(7, 8)
+            decimalPlaces = p.getInt("decimal_places", 7).coerceIn(5, 8)
         )
     }
 
@@ -118,7 +118,7 @@ object GpsCameraStore {
             putString("officer_name", settings.officerName.trim())
             putString("beat_override", settings.beatNameOverride.trim())
             putBoolean("silent_shutter", settings.silentShutter)
-            putInt("decimal_places", settings.decimalPlaces.coerceIn(7, 8))
+            putInt("decimal_places", settings.decimalPlaces.coerceIn(5, 8))
             apply()
         }
     }

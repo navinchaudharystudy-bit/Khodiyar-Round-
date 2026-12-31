@@ -204,7 +204,7 @@
         zoom: DEFAULT_ZOOM,
         zoomControl: false,
         attributionControl: false,
-        maxZoom: 19,
+        maxZoom: 22,
         minZoom: 4,
         preferCanvas: true
       });
@@ -231,23 +231,23 @@
       // Free, reliable tile layers (zero API key required, no crossOrigin block in WebView)
       const googleSatelliteHybrid = L.tileLayer(
         'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
-        { maxZoom: 20, maxNativeZoom: 20 }
+        { maxZoom: 22, maxNativeZoom: 20 }
       );
       const esriSatellite = L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom: 19, maxNativeZoom: 19 }
+        { maxZoom: 22, maxNativeZoom: 19 }
       );
       const esriLabels = L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom: 19, maxNativeZoom: 19 }
+        { maxZoom: 22, maxNativeZoom: 19 }
       );
       const googleTerrain = L.tileLayer(
         'https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}',
-        { maxZoom: 20, maxNativeZoom: 20 }
+        { maxZoom: 22, maxNativeZoom: 20 }
       );
       const osmRoads = L.tileLayer(
         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        { maxZoom: 20, maxNativeZoom: 19 }
+        { maxZoom: 22, maxNativeZoom: 19 }
       );
 
       // Automatic fallback from Google Satellite Hybrid -> Esri World Imagery if blocked/failing
@@ -315,7 +315,6 @@
         lastHeading = Number(heading) || 0;
         const iconHtml = `
           <div class="earth-live-wrap">
-            <div class="earth-live-cone" style="transform: rotate(${lastHeading}deg);"></div>
             <div class="earth-live-pulse"></div>
             <div class="earth-live-dot"></div>
           </div>`;
@@ -805,8 +804,12 @@
           let label = '';
           if (dist >= 1000) {
             label = (dist / 1000).toFixed(dist >= 10000 ? 0 : 1) + ' km';
+          } else if (dist >= 100) {
+            label = Math.round(dist / 10) * 10 + ' m';
+          } else if (dist >= 15) {
+            label = Math.round(dist / 5) * 5 + ' m';
           } else {
-            label = Math.max(10, Math.round(dist / 10) * 10) + ' m';
+            label = Math.max(1, Math.round(dist)) + ' m';
           }
           if (window.EarthBridge && window.EarthBridge.onScaleChanged) {
             window.EarthBridge.onScaleChanged(label);

@@ -647,9 +647,10 @@ fun NavinAiChatScreen(
             ) {
                 NavinAiCenteredWelcome(
                     officerName = officerDisplayName,
-                    onGenerateDailyReport = {
+                    isEnabled = !isSending,
+                    onAgentPromptClick = { prompt ->
                         if (!isSending) {
-                            onSendMessage(NAVIN_AI_QUICK_PROMPTS.first().prompt, "", null, null, "")
+                            onSendMessage(prompt, "", null, null, "")
                         }
                     }
                 )
@@ -747,13 +748,22 @@ fun NavinAiChatScreen(
             }
         }
 
-        // 5. Rounded Pill Bottom Input Bar with Safe Area Spacing
+        // 5. Docked Single-Line Quick Prompt Chips + Rounded Pill Bottom Input Bar
+        com.example.ui.sarthi.NavinAiDockedPromptChips(
+            isEnabled = !isSending,
+            onChipClick = { prompt ->
+                if (!isSending) {
+                    onSendMessage(prompt, "", null, null, "")
+                }
+            }
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(canvasBg)
                 .then(if (showEmbeddedHeader) Modifier.imePadding() else Modifier)
-                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (attachedPhotoPath.isNotBlank() || !attachedPdfBase64.isNullOrBlank()) {
@@ -820,16 +830,16 @@ fun NavinAiChatScreen(
 
             // Rounded Pill Composer Container
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(30.dp),
                 color = Color.White,
-                border = BorderStroke(1.dp, HeaderDeepGreen.copy(alpha = 0.40f)),
+                border = BorderStroke(1.dp, NavinAiChipBorderColor),
                 shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 2.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Left '+' Attach Menu
@@ -969,7 +979,7 @@ fun NavinAiChatScreen(
                         }
                     }
 
-                    // Round Dark Forest Green Send Button
+                    // Round Light Forest Green Send Button (#3E7A5D, disabled #C6D2CC)
                     val canSend = !isSending && (inputText.isNotBlank() || attachedBitmap != null || !attachedPdfBase64.isNullOrBlank())
                     FilledIconButton(
                         onClick = { submitCurrentMessage() },
@@ -978,8 +988,8 @@ fun NavinAiChatScreen(
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = NavinAiStarForestGreen,
                             contentColor = Color.White,
-                            disabledContainerColor = NavinAiStarForestGreen.copy(alpha = 0.55f),
-                            disabledContentColor = Color.White.copy(alpha = 0.9f)
+                            disabledContainerColor = NavinAiSendDisabledColor,
+                            disabledContentColor = Color.White
                         ),
                         modifier = Modifier.testTag("navin_ai_send_btn")
                     ) {
@@ -1166,20 +1176,56 @@ private fun ModeTogglePill(
     }
 }
 
+private data class SmartAgentCardSpec(
+    val title: String,
+    val subtitle: String,
+    val accentColor: Color,
+    val prompt: String
+)
+
+private val SMART_AGENT_CARDS = listOf(
+    SmartAgentCardSpec(
+        title = "વન કાયદા નિષ્ણાત",
+        subtitle = "WPA 1972 • IFA 1927 • POR",
+        accentColor = NavinAiStarForestGreen,
+        prompt = "તમે ગુજરાત વન કાયદા નિષ્ણાત છો. WPA 1972, IFA 1927 અને POR પ્રક્રિયા અંગે મારે સચોટ કાયદાકીય માર્ગદર્શન જોઈએ છે."
+    ),
+    SmartAgentCardSpec(
+        title = "સત્તાવાર રિપોર્ટ લેખક",
+        subtitle = "પંચનામું • પત્ર • દૈનિક નોંધ",
+        accentColor = NavinAiStarRoyalGold,
+        prompt = "તમે સત્તાવાર વન વિભાગ રિપોર્ટ લેખક છો. આજની કામગીરી માટે સત્તાવાર રિપોર્ટનો ફોર્મેટ તૈયાર કરી આપો."
+    ),
+    SmartAgentCardSpec(
+        title = "GIS & ફિલ્ડ સહાયક",
+        subtitle = "નકશો • GPS • બીટ પેટ્રોલિંગ",
+        accentColor = NavinAiStarRoyalGold,
+        prompt = "તમે GIS અને ફિલ્ડ સહાયક છો. બીટ પેટ્રોલિંગ, GPS કોઓર્ડિનેટ્સ અને બાઉન્ડ્રી ચકાસણી માટે મદદ કરો."
+    ),
+    SmartAgentCardSpec(
+        title = "વન્યજીવ & જૈવવિવિધતા",
+        subtitle = "પ્રજાતિ • રેસ્ક્યૂ • સંરક્ષણ",
+        accentColor = NavinAiStarForestGreen,
+        prompt = "તમે વન્યજીવ અને જૈવવિવિધતા નિષ્ણાત છો. વન્યજીવ રેસ્ક્યૂ પ્રોટોકોલ અને પ્રજાતિ ઓળખમાં માર્ગદર્શન આપો."
+    )
+)
+
 @Composable
 private fun NavinAiCenteredWelcome(
     @Suppress("UNUSED_PARAMETER") officerName: String,
-    @Suppress("UNUSED_PARAMETER") onGenerateDailyReport: () -> Unit
+    isEnabled: Boolean = true,
+    onAgentPromptClick: (String) -> Unit = {}
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 340.dp),
+            .widthIn(max = 380.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         NavinAiLogo(
-            size = 56.dp,
+            size = 58.dp,
+            primaryColor = NavinAiStarForestGreen,
             contentDescription = "Navin AI"
         )
 
@@ -1188,21 +1234,100 @@ private fun NavinAiCenteredWelcome(
         Text(
             text = "નમસ્તે! હું Navin AI છું",
             fontFamily = NotoSansGujaratiFontFamily,
-            fontSize = 21.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
-            color = NavinAiStarForestGreen,
+            color = NavinAiHeadingGreen,
             textAlign = TextAlign.Center,
-            lineHeight = 29.sp
+            lineHeight = 30.sp
         )
 
         Text(
-            text = "આપનો ડિજિટલ સહાયક",
+            text = "તમારો ડિજિટલ સહાયક, તો તમારી શું મદદ કરી શકું?",
             fontFamily = NotoSansGujaratiFontFamily,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = Color(0xFF9C8436),
-            textAlign = TextAlign.Center
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = NavinAiStarRoyalGold,
+            textAlign = TextAlign.Center,
+            lineHeight = 19.sp
         )
+
+        Spacer(Modifier.height(6.dp))
+
+        // Compact 2×2 Smart Agent Grid with alternating #3E7A5D & #B58D31 left accent borders (3.5.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SmartAgentGridCard(SMART_AGENT_CARDS[0], isEnabled, onAgentPromptClick, Modifier.weight(1f))
+                SmartAgentGridCard(SMART_AGENT_CARDS[1], isEnabled, onAgentPromptClick, Modifier.weight(1f))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SmartAgentGridCard(SMART_AGENT_CARDS[2], isEnabled, onAgentPromptClick, Modifier.weight(1f))
+                SmartAgentGridCard(SMART_AGENT_CARDS[3], isEnabled, onAgentPromptClick, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartAgentGridCard(
+    spec: SmartAgentCardSpec,
+    isEnabled: Boolean,
+    onClick: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, NavinAiChipBorderColor),
+        shadowElevation = 1.dp,
+        modifier = modifier
+            .heightIn(min = 76.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = isEnabled) { onClick(spec.prompt) }
+            .testTag("smart_agent_card_${spec.title.hashCode()}")
+    ) {
+        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+            Box(
+                modifier = Modifier
+                    .width(3.5.dp)
+                    .fillMaxHeight()
+                    .background(spec.accentColor)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 11.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = spec.title,
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.8.sp,
+                    lineHeight = 17.sp,
+                    color = NavinAiHeadingGreen,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = spec.subtitle,
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontSize = 10.5.sp,
+                    color = NavinAiStarRoyalGold,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
@@ -1258,7 +1383,7 @@ private fun NavinAiMessageBubble(
             Surface(
                 color = when {
                     message.isError -> SosEmergencyContainer
-                    isUser -> HeaderDeepGreen
+                    isUser -> NavinAiStarForestGreen
                     else -> Color.White
                 },
                 shape = if (isUser) {

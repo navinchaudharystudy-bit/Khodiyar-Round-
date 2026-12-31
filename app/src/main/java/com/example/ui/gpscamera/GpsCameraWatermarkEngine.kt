@@ -65,7 +65,9 @@ object GpsCameraWatermarkEngine {
         note: String,
         beatName: String,
         timestampMs: Long = System.currentTimeMillis(),
-        extraDigitalZoom: Float = 1f
+        extraDigitalZoom: Float = 1f,
+        storageGb: String = "",
+        resolutionLabel: String = ""
     ): GpsEvidenceItem? = withContext(Dispatchers.IO) {
         try {
             val decodedFull = decodeOrientedBitmapWithFallback(rawFile, MAX_OUTPUT_DIM) ?: return@withContext null
@@ -75,9 +77,16 @@ object GpsCameraWatermarkEngine {
             if (decoded !== decodedFull) decodedFull.recycle()
 
             val proofCode = GpsCameraStore.generateProofCode(timestampMs)
-            val effectiveBeat = settings.beatNameOverride.ifBlank { beatName }.ifBlank { "દુબડી બીટ" }
+            val areaOverride = settings.beatNameOverride.trim()
+            val metadataBeat = areaOverride.ifBlank { beatName.trim() }
             val effectiveOfficer = settings.officerName.ifBlank { "N.K. Chaudhari" }
             val headingDeg = orientation.headingDeg ?: fix.bearingDeg
+            val resolvedStorage = storageGb.ifBlank { GpsCameraStore.availableStorageGb(context) }
+            val resolvedResLabel = resolutionLabel.ifBlank {
+                val mp = (decoded.width.toLong() * decoded.height.toLong()) / 1_000_000.0
+                if (decoded.width >= 7000 || decoded.height >= 7000) "8K UHD"
+                else String.format(Locale.US, "%.0fMP MAX", mp.coerceAtLeast(1.0))
+            }
 
             val baked = drawOfficialWatermark(
                 context = context,
@@ -87,11 +96,13 @@ object GpsCameraWatermarkEngine {
                 headingDeg = headingDeg,
                 categoryTag = categoryTag,
                 note = note.trim(),
-                beatName = effectiveBeat,
+                beatName = areaOverride,
                 officerName = effectiveOfficer,
                 proofCode = proofCode,
                 timestampMs = timestampMs,
-                miniMapBitmap = null
+                miniMapBitmap = null,
+                storageGb = resolvedStorage,
+                resolutionLabel = resolvedResLabel
             )
             if (baked !== decoded) decoded.recycle()
 
@@ -131,7 +142,7 @@ object GpsCameraWatermarkEngine {
                 accuracyMeters = fix.accuracyMeters,
                 altitudeMeters = fix.altitudeMeters,
                 headingDeg = headingDeg,
-                beatName = effectiveBeat,
+                beatName = metadataBeat,
                 officerName = effectiveOfficer,
                 timestampMs = timestampMs,
                 dateTimeDisplay = GpsCameraStore.formatDateTimeDisplay(timestampMs),
@@ -154,14 +165,18 @@ object GpsCameraWatermarkEngine {
         categoryTag: GpsCaseTag,
         note: String,
         beatName: String,
-        timestampMs: Long = System.currentTimeMillis()
+        timestampMs: Long = System.currentTimeMillis(),
+        storageGb: String = "",
+        resolutionLabel: String = ""
     ): GpsEvidenceItem? = withContext(Dispatchers.IO) {
         try {
             if (!videoFile.exists() || videoFile.length() == 0L) return@withContext null
             val proofCode = GpsCameraStore.generateProofCode(timestampMs)
-            val effectiveBeat = settings.beatNameOverride.ifBlank { beatName }.ifBlank { "ખોડિયાર રાઉન્ડ" }
+            val areaOverride = settings.beatNameOverride.trim()
+            val metadataBeat = areaOverride.ifBlank { beatName.trim() }
             val effectiveOfficer = settings.officerName.ifBlank { "N.K. Chaudhari" }
             val headingDeg = orientation.headingDeg ?: fix.bearingDeg
+            val resolvedStorage = storageGb.ifBlank { GpsCameraStore.availableStorageGb(context) }
 
             val dir = GpsCameraStore.mediaDir(context)
             val outFile = File(dir, "$proofCode.mp4")
@@ -183,11 +198,13 @@ object GpsCameraWatermarkEngine {
                         headingDeg = headingDeg,
                         categoryTag = categoryTag,
                         note = note.trim(),
-                        beatName = effectiveBeat,
+                        beatName = areaOverride,
                         officerName = effectiveOfficer,
                         proofCode = proofCode,
                         timestampMs = timestampMs,
-                        miniMapBitmap = null
+                        miniMapBitmap = null,
+                        storageGb = resolvedStorage,
+                        resolutionLabel = resolutionLabel.ifBlank { "VIDEO HD" }
                     )
                     FileOutputStream(thumbFile).use { out ->
                         stamped.compress(Bitmap.CompressFormat.JPEG, 82, out)
@@ -212,7 +229,7 @@ object GpsCameraWatermarkEngine {
                 accuracyMeters = fix.accuracyMeters,
                 altitudeMeters = fix.altitudeMeters,
                 headingDeg = headingDeg,
-                beatName = effectiveBeat,
+                beatName = metadataBeat,
                 officerName = effectiveOfficer,
                 timestampMs = timestampMs,
                 dateTimeDisplay = GpsCameraStore.formatDateTimeDisplay(timestampMs),
@@ -317,7 +334,9 @@ object GpsCameraWatermarkEngine {
         officerName: String,
         proofCode: String,
         timestampMs: Long,
-        miniMapBitmap: Bitmap?
+        miniMapBitmap: Bitmap?,
+        storageGb: String = "",
+        resolutionLabel: String = ""
     ): Bitmap {
         val mutable = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(mutable)
@@ -332,107 +351,114 @@ object GpsCameraWatermarkEngine {
             ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) ?: Typeface.SANS_SERIF
         }.getOrDefault(Typeface.SANS_SERIF)
 
-        val baseSize = (w * 0.023f).coerceIn(18f, 128f)
-        val padH = (w * 0.026f).coerceIn(16f, 140f)
-        val bottomPad = (h * 0.020f).coerceIn(14f, 120f)
-        // Uniform tight line spacing so every adjacent line (GPS ↔ Date/Time ↔ Note ↔ Clicked via) has identical spacing
-        val lineGap = baseSize * 1.24f
-        val shadowRadius = (baseSize * 0.24f).coerceIn(3f, 24f)
+        val baseSize = (w * 0.0215f).coerceIn(16f, 112f)
+        val padH = (w * 0.026f).coerceIn(16f, 132f)
+        val bottomPad = (h * 0.020f).coerceIn(14f, 110f)
+        val lineGap = baseSize * 1.32f
+        val shadowRadius = (baseSize * 0.24f).coerceIn(3f, 22f)
         val shadowDy = (baseSize * 0.07f).coerceIn(1f, 8f)
-        val shadowColor = Color.argb(217, 0, 0, 0) // rgba(0,0,0,0.85)
+        val shadowColor = Color.argb(220, 0, 0, 0)
 
-        val lines = mutableListOf<Pair<String, Int>>()
-
-        // Line 1: GPS (±accuracy) | Altitude | Heading (individually toggled)
-        val telemetryParts = mutableListOf<String>()
+        // Build exact 2-line watermark:
+        // Line 1: ● GPS: 21.5050848, 70.4782943 (±3.0m) • Altitude: 86.2 m • Heading: 33° (NE)
+        val line1Parts = mutableListOf<String>()
         if (settings.showGps) {
             val gpsText = if (fix.hasFix) {
                 "GPS: ${fix.formatLatLng(settings.decimalPlaces)} (${fix.formatAccuracy()})"
             } else {
-                "GPS: N/A (સિગ્નલ ઉપલબ્ધ નથી)"
+                "GPS: N/A"
             }
-            telemetryParts.add(gpsText)
+            line1Parts.add(gpsText)
         }
-        if (settings.showAltitude) telemetryParts.add("ઊંચાઈ: ${fix.formatAltitude()}")
+        if (settings.showAltitude) {
+            line1Parts.add("Altitude: ${fix.formatAltitude()}")
+        }
         if (settings.showHeading) {
             val hStr = headingDeg?.let {
                 val norm = ((it % 360f) + 360f) % 360f
                 String.format(Locale.US, "%d° (%s)", norm.toInt(), GpsOrientationState.cardinalDirection(norm))
             } ?: "N/A"
-            telemetryParts.add("Heading: $hStr")
+            line1Parts.add("Heading: $hStr")
         }
-        if (telemetryParts.isNotEmpty()) {
-            lines.add(telemetryParts.joinToString(" | ") to 1)
-        }
+        val line1Text = line1Parts.joinToString(" • ")
 
-        // Line 2: Date/Time IST | ID | SHA-256 (individually toggled)
-        val timeIdParts = mutableListOf<String>()
-        if (settings.showDateTime) timeIdParts.add(GpsCameraStore.formatWatermarkDateTime(timestampMs))
-        if (settings.showProofCode) {
-            timeIdParts.add("ID: $proofCode")
-            timeIdParts.add("SHA-256")
-        }
-        if (timeIdParts.isNotEmpty()) {
-            lines.add(timeIdParts.joinToString(" | ") to 2)
-        }
+        // Line 2: 31/12/2026 12:22:00 | Storage: 157.1 GB • 8MP MAX • વિસ્તાર: દુબડી
+        val line2MetaParts = mutableListOf<String>()
+        if (storageGb.isNotBlank()) line2MetaParts.add("Storage: $storageGb")
+        if (resolutionLabel.isNotBlank()) line2MetaParts.add(resolutionLabel)
+        val areaClean = beatName.trim()
+        if (areaClean.isNotBlank()) line2MetaParts.add("વિસ્તાર: $areaClean")
 
-        // Optional Custom Note line (individually toggled)
-        if (settings.showCustomNote && note.isNotBlank()) {
-            lines.add("નોંધ: $note" to 3)
+        val line2Builder = StringBuilder()
+        if (settings.showDateTime) {
+            line2Builder.append(GpsCameraStore.formatDateTimeDisplay(timestampMs))
         }
-
-        // Clicked via... line (individually toggled; NO extra gap before it)
-        if (settings.showClickedVia) {
-            val footerText = if (officerName.isNotBlank()) {
-                "Generated by Khodiyar Round • $officerName"
-            } else {
-                "Generated by Khodiyar Round"
-            }
-            lines.add(footerText to 4)
+        if (line2MetaParts.isNotEmpty()) {
+            if (line2Builder.isNotEmpty()) line2Builder.append(" | ")
+            line2Builder.append(line2MetaParts.joinToString(" • "))
         }
+        val line2Text = line2Builder.toString()
 
-        if (lines.isEmpty()) return mutable
+        val activeLines = mutableListOf<Int>()
+        if (line1Text.isNotBlank()) activeLines.add(1)
+        if (line2Text.isNotBlank()) activeLines.add(2)
+        if (activeLines.isEmpty()) return mutable
+
+        // Subtle dark Forest-tinted gradient scrim behind the 2 lines for high readability on bright frames
+        val scrimTop = (h - bottomPad - activeLines.size * lineGap - baseSize * 1.1f).coerceAtLeast(0f)
+        val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+                0f, scrimTop, 0f, h,
+                Color.TRANSPARENT,
+                Color.argb(150, 12, 32, 23),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, scrimTop, w, h, scrimPaint)
 
         val textMaxWidth = (w - padH * 2f).coerceAtLeast(w * 0.5f)
+        val dotRadius = (baseSize * 0.25f).coerceIn(4f, 24f)
+        val dotGap = dotRadius * 1.6f
+        val dotColor = when (fix.signalQuality) {
+            GpsSignalQuality.PERFECT -> Color.rgb(74, 222, 128)
+            GpsSignalQuality.FAIR -> Color.rgb(250, 204, 21)
+            GpsSignalQuality.WEAK, GpsSignalQuality.SEARCHING -> Color.rgb(239, 68, 68)
+        }
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = dotColor
+            setShadowLayer(shadowRadius * 0.7f, 0f, shadowDy * 0.5f, shadowColor)
+        }
 
-        val gpsPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+        val line1Paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(235, 209, 126)
             textSize = baseSize * 1.0f
             typeface = Typeface.create(sansFont, Typeface.BOLD)
             fontFeatureSettings = "tnum"
             setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
         }
-        val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        val line2Paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = baseSize * 0.94f
+            textSize = baseSize * 0.92f
             typeface = Typeface.create(gujaratiFont, Typeface.NORMAL)
             fontFeatureSettings = "tnum"
             setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
         }
-        val notePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = baseSize * 0.94f
-            typeface = Typeface.create(gujaratiFont, Typeface.BOLD)
-            setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
-        }
-        val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = baseSize * 0.86f
-            typeface = Typeface.create(sansFont, Typeface.NORMAL)
-            setShadowLayer(shadowRadius, 0f, shadowDy, shadowColor)
-        }
 
-        // No dark background box & no mini-map box — pure transparent crisp white shadowed text anchored at bottom-left
-        var y = (h - bottomPad - (lines.size - 1) * lineGap).coerceAtLeast(baseSize + padH)
-        lines.forEach { (rawText, kind) ->
-            val paint = when (kind) {
-                1 -> gpsPaint
-                3 -> notePaint
-                4 -> footerPaint
-                else -> bodyPaint
+        var y = (h - bottomPad - (activeLines.size - 1) * lineGap).coerceAtLeast(baseSize + padH)
+        activeLines.forEach { kind ->
+            if (kind == 1) {
+                var x = padH
+                val availableW = if (settings.showGps) {
+                    canvas.drawCircle(x + dotRadius, y - baseSize * 0.30f, dotRadius, dotPaint)
+                    x += dotRadius * 2f + dotGap
+                    (textMaxWidth - (dotRadius * 2f + dotGap)).coerceAtLeast(w * 0.4f)
+                } else textMaxWidth
+                val ellipsized = TextUtils.ellipsize(line1Text, line1Paint, availableW, TextUtils.TruncateAt.END).toString()
+                canvas.drawText(ellipsized, x, y, line1Paint)
+            } else {
+                val ellipsized = TextUtils.ellipsize(line2Text, line2Paint, textMaxWidth, TextUtils.TruncateAt.END).toString()
+                canvas.drawText(ellipsized, padH, y, line2Paint)
             }
-            val ellipsized = TextUtils.ellipsize(rawText, paint, textMaxWidth, TextUtils.TruncateAt.END).toString()
-            canvas.drawText(ellipsized, padH, y, paint)
             y += lineGap
         }
 

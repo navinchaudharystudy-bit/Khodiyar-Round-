@@ -52,7 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -270,10 +272,18 @@ fun SarthiAiScreen(
         )
     }
 
+    val backgroundBrush = remember(palette.isDark) {
+        if (palette.isDark) {
+            Brush.verticalGradient(listOf(palette.background, palette.background))
+        } else {
+            Brush.verticalGradient(listOf(SarthiAlabasterTop, SarthiIvoryBg, SarthiAlabasterBottom))
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
+            .background(backgroundBrush)
     ) {
         Column(
             modifier = Modifier
@@ -429,7 +439,14 @@ fun SarthiAiScreen(
                 }
             }
 
-            // ─── 3. Floating Bottom Composer Bar ─────────────────────────────
+            // ─── 3. Docked Single-Line Scrollable Chips + Floating Bottom Composer ─
+            NavinAiDockedPromptChips(
+                isEnabled = !state.isGenerating,
+                onChipClick = { prompt ->
+                    vm.sendMessage(prompt, fieldSummaryHint)
+                }
+            )
+
             SarthiFloatingComposer(
                 palette = palette,
                 inputText = inputText,
@@ -554,7 +571,8 @@ private fun SarthiOfficialHeader(
                 }
 
                 com.example.ui.ai.NavinAiLogo(
-                    size = 28.dp,
+                    size = 26.dp,
+                    primaryColor = SarthiForestGreen,
                     contentDescription = title
                 )
                 Spacer(Modifier.width(9.dp))
@@ -562,7 +580,7 @@ private fun SarthiOfficialHeader(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        fontFamily = HeaderEnglishSansFamily,
+                        fontFamily = NotoSansGujaratiFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         color = palette.textPrimary,
@@ -573,7 +591,7 @@ private fun SarthiOfficialHeader(
                         text = "આપનો ડિજિટલ સહાયક",
                         fontFamily = NotoSansGujaratiFontFamily,
                         fontSize = 11.sp,
-                        color = Color(0xFF9C8436),
+                        color = SarthiRoyalGold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -691,10 +709,11 @@ private fun SarthiWelcomeHome(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             com.example.ui.ai.NavinAiLogo(
-                size = 56.dp,
+                size = 58.dp,
+                primaryColor = SarthiForestGreen,
                 contentDescription = "Navin AI"
             )
             Spacer(Modifier.height(2.dp))
@@ -702,19 +721,81 @@ private fun SarthiWelcomeHome(
                 text = welcomeHeadline,
                 fontFamily = NotoSansGujaratiFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 21.sp,
-                lineHeight = 29.sp,
-                color = palette.primaryOnDarkSafe,
+                fontSize = 22.sp,
+                lineHeight = 30.sp,
+                color = if (palette.isDark) palette.textPrimary else SarthiForestGreenSoft,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "આપનો ડિજિટલ સહાયક",
+                text = "તમારો ડિજિટલ સહાયક, તો તમારી શું મદદ કરી શકું?",
                 fontFamily = NotoSansGujaratiFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                color = Color(0xFF9C8436),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                color = SarthiRoyalGold,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+private data class NavinQuickChipSpec(val label: String, val prompt: String)
+
+private val NAVIN_DOCKED_CHIPS = listOf(
+    NavinQuickChipSpec(
+        label = "પંચનામું / POR ડ્રાફ્ટ",
+        prompt = "ગુજરાત વન વિભાગના સત્તાવાર ફોર્મેટમાં પંચનામું / POR (Primary Offence Report) ડ્રાફ્ટ બનાવી આપો."
+    ),
+    NavinQuickChipSpec(
+        label = "દૈનિક પેટ્રોલિંગ રિપોર્ટ",
+        prompt = "આજની બીટ ફરજ માટે સત્તાવાર દૈનિક પેટ્રોલિંગ રિપોર્ટ તૈયાર કરી આપો."
+    ),
+    NavinQuickChipSpec(
+        label = "નકશો / GPS લોકેશન",
+        prompt = "ફિલ્ડ પેટ્રોલિંગ માટે GPS લોકેશન અને નકશાના કોઓર્ડિનેટ્સ નોંધવાની અને શેર કરવાની સત્તાવાર રીત જણાવો."
+    ),
+    NavinQuickChipSpec(
+        label = "WPA 1972 / IFA 1927 કલમ",
+        prompt = "વન્યજીવ સંરક્ષણ અધિનિયમ 1972 (WPA 1972) અને ભારતીય વન અધિનિયમ 1927 (IFA 1927) ની મુખ્ય કલમો અને સજાની જોગવાઈઓ સરળ ગુજરાતીમાં સમજાવો."
+    )
+)
+
+@Composable
+internal fun NavinAiDockedPromptChips(
+    isEnabled: Boolean,
+    onChipClick: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp)
+            .padding(top = 4.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        NAVIN_DOCKED_CHIPS.forEachIndexed { index, item ->
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.White,
+                border = BorderStroke(1.dp, SarthiBorderNeutral),
+                shadowElevation = 1.dp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(enabled = isEnabled) { onChipClick(item.prompt) }
+                    .testTag("navin_docked_chip_$index")
+            ) {
+                Text(
+                    text = item.label,
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = SarthiForestGreenSoft,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                )
+            }
         }
     }
 }
@@ -1012,7 +1093,7 @@ private fun SarthiFloatingComposer(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(palette.background)
+            .background(Color.Transparent)
             .navigationBarsPadding()
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1097,14 +1178,14 @@ private fun SarthiFloatingComposer(
         Surface(
             shape = RoundedCornerShape(30.dp),
             color = palette.cardSurface,
-            border = BorderStroke(1.dp, palette.border),
-            shadowElevation = if (palette.isDark) 4.dp else 6.dp,
+            border = BorderStroke(1.dp, SarthiBorderNeutral),
+            shadowElevation = if (palette.isDark) 4.dp else 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // "+" Attachment popup menu (ફોટો, PDF/ડોક્યુમેન્ટ, GPS લોકેશન)
@@ -1188,13 +1269,13 @@ private fun SarthiFloatingComposer(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(if (webSearchEnabled) palette.primary else Color.Transparent),
+                            .background(if (webSearchEnabled) SarthiForestGreen else Color.Transparent),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Language,
                             contentDescription = if (webSearchEnabled) "વેબ સર્ચ બંધ કરો" else "વેબ સર્ચ ચાલુ કરો",
-                            tint = if (webSearchEnabled) SarthiGoldBright else palette.textMuted,
+                            tint = if (webSearchEnabled) Color.White else palette.textMuted,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -1212,20 +1293,20 @@ private fun SarthiFloatingComposer(
                             .clip(CircleShape)
                             .background(
                                 if (isVoiceRecording) Color(0xFFDC2626).copy(alpha = 0.16f)
-                                else Color(0xFFC8A03B).copy(alpha = 0.18f)
+                                else SarthiRoyalGold.copy(alpha = 0.16f)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isVoiceRecording) Icons.Filled.Mic else Icons.Outlined.Mic,
                             contentDescription = "અવાજથી લખો",
-                            tint = if (isVoiceRecording) Color(0xFFDC2626) else Color(0xFFB0892B),
+                            tint = if (isVoiceRecording) Color(0xFFDC2626) else SarthiRoyalGold,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                // Circular Forest Green Send Button (#1B4332)
+                // Circular Light Forest Green Send Button (#3E7A5D, disabled #C6D2CC)
                 IconButton(
                     onClick = onSendOrStop,
                     modifier = Modifier.testTag("sarthi_send_button")
@@ -1237,8 +1318,8 @@ private fun SarthiFloatingComposer(
                             .background(
                                 when {
                                     isGenerating -> Color(0xFFB91C1C)
-                                    inputText.isNotBlank() || pendingAttachment != null -> palette.primary
-                                    else -> palette.primary.copy(alpha = 0.55f)
+                                    inputText.isNotBlank() || pendingAttachment != null -> SarthiForestGreen
+                                    else -> SarthiSendDisabled
                                 }
                             ),
                         contentAlignment = Alignment.Center

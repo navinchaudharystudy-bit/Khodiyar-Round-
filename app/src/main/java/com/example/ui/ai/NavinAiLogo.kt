@@ -4,8 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.Role
@@ -15,14 +13,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-val NavinAiStarForestGreen = Color(0xFF1B4332)
-val NavinAiStarRoyalGold = Color(0xFF9C8436)
-val NavinAiMintPillBg = Color(0xFFDCECE3)
+// Light Forest Green Edition tokens for Navin AI
+val NavinAiStarForestGreen = Color(0xFF3E7A5D)
+val NavinAiStarPressedGreen = Color(0xFF31634B)
+val NavinAiHeadingGreen = Color(0xFF264E3B)
+val NavinAiStarRoyalGold = Color(0xFFB58D31)
+val NavinAiChipBorderColor = Color(0xFFDCD8CD)
+val NavinAiSwitchTrackColor = Color(0xFFEAE7DE)
+val NavinAiSendDisabledColor = Color(0xFFC6D2CC)
+val NavinAiMintPillBg = Color.Transparent
 
 /**
- * Shared official Navin AI emblem:
- * A clean light mint-green rounded pill background (#DCECE3) containing three
- * dark forest-green (#1B4332) 4-point sparkle stars. No circle or gold border.
+ * Unified borderless Navin AI 3-star sparkle logo:
+ * Renders ONLY 3 crisp four-point sparkle stars (1 large left, 2 smaller right)
+ * in Light Forest Green (#3E7A5D) on a completely transparent background.
+ * No circle, ring, pill, or border.
  */
 @Composable
 fun NavinAiLogo(
@@ -32,7 +37,7 @@ fun NavinAiLogo(
     @Suppress("UNUSED_PARAMETER") glowAlpha: Float = 0f,
     contentDescription: String? = "Navin AI",
     modifier: Modifier = Modifier,
-    badgeColor: Color = NavinAiMintPillBg,
+    @Suppress("UNUSED_PARAMETER") badgeColor: Color = Color.Transparent,
     @Suppress("UNUSED_PARAMETER") borderColor: Color = Color.Transparent
 ) {
     val semanticsModifier = if (contentDescription != null) {
@@ -44,31 +49,19 @@ fun NavinAiLogo(
         modifier
     }
 
-    val pillWidth = size * 1.48f
-    val pillHeight = size
-
-    Canvas(modifier = semanticsModifier.size(width = pillWidth, height = pillHeight)) {
+    Canvas(modifier = semanticsModifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-
-        // Light mint-green rounded pill background (no circle, no border)
-        drawRoundRect(
-            color = badgeColor,
-            size = Size(w, h),
-            cornerRadius = CornerRadius(h / 2f, h / 2f)
-        )
-
-        // Always keep crisp dark forest-green stars inside the mint-green pill
         val starColor = primaryColor.takeIf { it != Color.White } ?: NavinAiStarForestGreen
 
         // 1. Primary large 4-point sparkle star (left-center)
         drawPath(
             path = createFourPointStarPath(
-                cx = w * 0.42f,
+                cx = w * 0.38f,
                 cy = h * 0.54f,
-                outerRadiusX = h * 0.28f,
-                outerRadiusY = h * 0.30f,
-                innerFactor = 0.26f
+                outerRadiusX = w * 0.34f,
+                outerRadiusY = h * 0.38f,
+                innerFactor = 0.25f
             ),
             color = starColor
         )
@@ -76,11 +69,11 @@ fun NavinAiLogo(
         // 2. Medium top-right 4-point sparkle star
         drawPath(
             path = createFourPointStarPath(
-                cx = w * 0.67f,
-                cy = h * 0.33f,
-                outerRadiusX = h * 0.14f,
-                outerRadiusY = h * 0.15f,
-                innerFactor = 0.27f
+                cx = w * 0.77f,
+                cy = h * 0.27f,
+                outerRadiusX = w * 0.17f,
+                outerRadiusY = h * 0.19f,
+                innerFactor = 0.26f
             ),
             color = starColor
         )
@@ -88,10 +81,10 @@ fun NavinAiLogo(
         // 3. Small bottom-right 4-point sparkle star
         drawPath(
             path = createFourPointStarPath(
-                cx = w * 0.66f,
-                cy = h * 0.69f,
-                outerRadiusX = h * 0.095f,
-                outerRadiusY = h * 0.105f,
+                cx = w * 0.74f,
+                cy = h * 0.74f,
+                outerRadiusX = w * 0.12f,
+                outerRadiusY = h * 0.135f,
                 innerFactor = 0.28f
             ),
             color = starColor
@@ -100,7 +93,7 @@ fun NavinAiLogo(
 }
 
 /**
- * Convenience preset for dark backgrounds using the exact same uniform mint-green pill logo.
+ * Convenience preset keeping the exact same borderless 3-star sparkle logo.
  */
 @Composable
 fun NavinAiLogoOnDark(

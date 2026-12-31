@@ -194,7 +194,7 @@ internal fun GpsCameraSettingsDialog(
                 OutlinedTextField(
                     value = draft.beatNameOverride,
                     onValueChange = { draft = draft.copy(beatNameOverride = it) },
-                    label = { Text("બીટનું નામ (ખાલી રાખો તો: $defaultBeatName)", fontFamily = GujaratiFontFamily) },
+                    label = { Text("વિસ્તારનું નામ", fontFamily = GujaratiFontFamily) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -206,18 +206,25 @@ internal fun GpsCameraSettingsDialog(
                     fontSize = 13.sp,
                     color = HeaderDeepGreen
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(7, 8).forEach { dec ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(5, 6, 7, 8).forEach { dec ->
                         FilterChip(
                             selected = draft.decimalPlaces == dec,
                             onClick = { draft = draft.copy(decimalPlaces = dec) },
                             label = {
                                 Text(
-                                    "$dec દશાંશ",
+                                    "$dec",
                                     fontFamily = HeaderEnglishSansFamily,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
-                            }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("gps_decimal_chip_$dec")
                         )
                     }
                 }

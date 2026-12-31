@@ -43,8 +43,12 @@ enum class GpsTimerOption(val seconds: Int, val label: String) {
 }
 
 enum class GpsCaptureMode(val labelGu: String) {
+    NIGHT("NIGHT"),
+    MACRO("MACRO"),
     PHOTO("PHOTO"),
-    VIDEO("VIDEO")
+    PORTRAIT("PORTRAIT"),
+    VIDEO("VIDEO"),
+    PRO("PRO")
 }
 
 enum class GpsSignalQuality(val labelGu: String) {
@@ -80,7 +84,7 @@ data class GpsCameraSettings(
     val officerName: String = "N.K. Chaudhari",
     val beatNameOverride: String = "",
     val silentShutter: Boolean = false,
-    val decimalPlaces: Int = 7 // 7 or 8
+    val decimalPlaces: Int = 7 // 5, 6, 7, or 8
 )
 
 data class GpsCameraFix(
@@ -104,7 +108,7 @@ data class GpsCameraFix(
 
     fun formatLatLng(decimals: Int = 7): String {
         if (!hasFix) return "GPS શોધાઈ રહ્યું છે..."
-        val d = decimals.coerceIn(7, 8)
+        val d = decimals.coerceIn(5, 8)
         return String.format(Locale.US, "%.${d}f, %.${d}f", latitude, longitude)
     }
 
@@ -174,7 +178,7 @@ data class GpsEvidenceItem(
 ) {
     fun formatLatLng(decimals: Int = 7): String {
         if (!hasGpsFix) return "GPS N/A"
-        val d = decimals.coerceIn(7, 8)
+        val d = decimals.coerceIn(5, 8)
         return String.format(Locale.US, "%.${d}f, %.${d}f", latitude, longitude)
     }
 

@@ -18,16 +18,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// Official Government-Grade Sarthi AI Palette
-val SarthiForestGreen = Color(0xFF1B4332)
-val SarthiForestGreenSoft = Color(0xFF2D6A4F)
-val SarthiRoyalGold = Color(0xFFB0892B)
+// Light Forest Green Edition Palette for Navin AI
+val SarthiForestGreen = Color(0xFF3E7A5D)
+val SarthiForestGreenPressed = Color(0xFF31634B)
+val SarthiForestGreenSoft = Color(0xFF264E3B)
+val SarthiRoyalGold = Color(0xFFB58D31)
 val SarthiGoldBright = Color(0xFFD4AF37)
-val SarthiIvoryBg = Color(0xFFF6F5F0)
-val SarthiSurfaceSoft = Color(0xFFFAF9F5)
-val SarthiBorderNeutral = Color(0xFFE2E0D8)
-val SarthiTextDark = Color(0xFF18241E)
-val SarthiTextMuted = Color(0xFF526058)
+val SarthiIvoryBg = Color(0xFFF5F3EC)
+val SarthiAlabasterTop = Color(0xFFF9F8F3)
+val SarthiAlabasterBottom = Color(0xFFEFECE3)
+val SarthiSurfaceSoft = Color(0xFFF9F8F3)
+val SarthiBorderNeutral = Color(0xFFDCD8CD)
+val SarthiSwitchTrack = Color(0xFFEAE7DE)
+val SarthiSendDisabled = Color(0xFFC6D2CC)
+val SarthiTextDark = Color(0xFF264E3B)
+val SarthiTextMuted = Color(0xFF5A6D63)
 
 // Dark Mode Slate / Emerald Palette
 val SarthiDarkBg = Color(0xFF0F1F18)

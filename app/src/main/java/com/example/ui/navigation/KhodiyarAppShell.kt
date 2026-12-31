@@ -662,8 +662,8 @@ private fun AuthenticatedFieldShell(
                                 colors = if (isCenterAi) {
                                     NavigationBarItemDefaults.colors(
                                         indicatorColor = Color.Transparent,
-                                        selectedTextColor = OfficialDeepForestGreen,
-                                        unselectedTextColor = OfficialDeepForestGreen.copy(alpha = 0.85f)
+                                        selectedTextColor = Color(0xFF3E7A5D),
+                                        unselectedTextColor = Color(0xFF3E7A5D).copy(alpha = 0.85f)
                                     )
                                 } else {
                                     NavigationBarItemDefaults.colors(

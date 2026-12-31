@@ -40,6 +40,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal val PatrolForestGreen = Color(0xFF143627)
+internal val PatrolHeritageGold = Color(0xFFB58D31)
 internal val GpsDarkPanel = Color(0xFF13261E)
 internal val GpsDarkSurface = Color(0xFF1E2421)
 internal val GpsDropdownBg = Color(0xFF0F241B)
@@ -57,8 +59,8 @@ internal fun GpsCircularMapButton(
     icon: ImageVector,
     contentDescription: String,
     tint: Color = Color.White,
-    containerColor: Color = GpsDarkSurface.copy(alpha = 0.82f),
-    borderColor: Color = HeaderRoyalGold.copy(alpha = 0.45f),
+    containerColor: Color = Color.Black.copy(alpha = 0.50f),
+    borderColor: Color = Color.White.copy(alpha = 0.16f),
     tag: String = "",
     onClick: () -> Unit
 ) {
@@ -69,11 +71,12 @@ internal fun GpsCircularMapButton(
         border = BorderStroke(1.dp, borderColor),
         shadowElevation = 4.dp,
         modifier = Modifier
-            .size(48.dp)
+            .minimumInteractiveComponentSize()
+            .size(44.dp)
             .then(if (tag.isNotBlank()) Modifier.testTag(tag) else Modifier)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(21.dp))
         }
     }
 }
@@ -82,8 +85,8 @@ internal fun GpsCircularMapButton(
 internal fun GpsScaleBarBadge(label: String, modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = GpsDarkSurface.copy(alpha = 0.82f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+        color = Color.Black.copy(alpha = 0.52f),
+        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.22f)),
         modifier = modifier
     ) {
         Column(
@@ -91,28 +94,39 @@ internal fun GpsScaleBarBadge(label: String, modifier: Modifier = Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = label.ifBlank { "950 m" },
+                text = label.ifBlank { "5 m" },
                 style = GpsTabularStyle.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
-                )
+                ),
+                maxLines = 1
             )
             Spacer(Modifier.height(2.dp))
             Box(
                 modifier = Modifier
-                    .width(68.dp)
-                    .height(3.dp)
-                    .background(HeroPillGoldBg)
+                    .width(58.dp)
+                    .height(2.5.dp)
+                    .background(Color.White.copy(alpha = 0.9f))
             )
         }
     }
 }
 
+/**
+ * Single vertical right-edge column with 4 equally spaced (12.dp) frosted circular controls:
+ * 1. + (Zoom In)
+ * 2. - (Zoom Out)
+ * 3. ◎ (Live Location Target — Heritage Gold border & icon)
+ * 4. ▶ (Start / Play Track Recording — switches to Pause/Stop while recording)
+ */
 @Composable
-internal fun GpsRecordFabCluster(
+internal fun GpsRightControlsColumn(
     isTracking: Boolean,
     isPaused: Boolean,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onMyLocation: () -> Unit,
     onRecordOrPause: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier
@@ -120,57 +134,55 @@ internal fun GpsRecordFabCluster(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        GpsCircularMapButton(
+            icon = Icons.Filled.Add,
+            contentDescription = "Zoom In",
+            tag = "gps_zoom_in_btn",
+            onClick = onZoomIn
+        )
+        GpsCircularMapButton(
+            icon = Icons.Filled.Remove,
+            contentDescription = "Zoom Out",
+            tag = "gps_zoom_out_btn",
+            onClick = onZoomOut
+        )
+        GpsCircularMapButton(
+            icon = Icons.Filled.MyLocation,
+            contentDescription = "My Location",
+            tint = PatrolHeritageGold,
+            borderColor = PatrolHeritageGold,
+            tag = "gps_my_location_btn",
+            onClick = onMyLocation
+        )
         if (isTracking) {
-            Surface(
-                onClick = onStop,
-                shape = CircleShape,
-                color = GpsDarkPanel,
-                border = BorderStroke(1.5.dp, HeroPillGoldBg),
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("gps_patrol_stop_fab")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Color.White, modifier = Modifier.size(24.dp))
-                }
-            }
+            GpsCircularMapButton(
+                icon = Icons.Filled.Stop,
+                contentDescription = "Stop Recording",
+                tint = Color(0xFFFCA5A5),
+                containerColor = PatrolForestGreen.copy(alpha = 0.85f),
+                borderColor = Color(0xFFEF4444).copy(alpha = 0.75f),
+                tag = "gps_patrol_stop_fab",
+                onClick = onStop
+            )
         }
-        Surface(
-            onClick = onRecordOrPause,
-            shape = CircleShape,
-            color = if (!isTracking || isPaused) GpsRecordRed else Color(0xFFF59E0B),
-            border = BorderStroke(2.5.dp, Color.White),
-            shadowElevation = 8.dp,
-            modifier = Modifier
-                .size(62.dp)
-                .testTag("gps_patrol_record_fab")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                when {
-                    !isTracking -> Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                    )
-                    isPaused -> Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = "Resume",
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp)
-                    )
-                    else -> Icon(
-                        Icons.Filled.Pause,
-                        contentDescription = "Pause",
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-            }
-        }
+        GpsCircularMapButton(
+            icon = when {
+                !isTracking || isPaused -> Icons.Filled.PlayArrow
+                else -> Icons.Filled.Pause
+            },
+            contentDescription = when {
+                !isTracking -> "Start Track Recording"
+                isPaused -> "Resume Recording"
+                else -> "Pause Recording"
+            },
+            tint = Color.White,
+            containerColor = if (isTracking && !isPaused) PatrolHeritageGold.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.50f),
+            borderColor = if (isTracking && !isPaused) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
+            tag = "gps_patrol_record_fab",
+            onClick = onRecordOrPause
+        )
     }
 }
 
@@ -202,72 +214,60 @@ internal fun GpsCompactStatusBar(
     onCopyCoords: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accColor = when {
-        accuracyMeters == null || accuracyMeters <= 0f -> Color(0xFF94A3B8)
-        accuracyMeters <= 5f -> Color(0xFF4ADE80)
-        accuracyMeters <= 15f -> Color(0xFFFACC15)
-        else -> Color(0xFFF87171)
-    }
     val satUsed = gnssInfo.usedSatellites
     val satVis = gnssInfo.visibleSatellites
     val gnssText = if (satVis > 0) "GNSS $satUsed/$satVis" else "GNSS --/--"
     val accText = if (accuracyMeters != null && accuracyMeters > 0f) "±${accuracyMeters.toInt()} m" else "±-- m"
 
     Surface(
-        color = GpsDarkPanel,
-        border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.35f)),
-        shadowElevation = 8.dp,
+        color = PatrolForestGreen.copy(alpha = 0.85f),
+        shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .testTag("gps_compact_status_bar")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Persistent single-line Geo-Tracker status row
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.6.dp)
+            // Geo-Tracker translucent status row: ^  0.0 km/h  [GNSS 28/69 | ±5 m]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 50.dp)
+                    .heightIn(min = 48.dp)
                     .clickable(onClick = onToggleExpand)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
                     imageVector = if (expanded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
                     contentDescription = "સ્ટેટસ પેનલ ખોલો/બંધ કરો",
-                    tint = HeroPillGoldBg,
-                    modifier = Modifier.size(22.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = String.format(Locale.US, "%.1f km/h", speedKmh.coerceAtLeast(0.0)),
                     style = GpsTabularStyle.copy(
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
                         color = Color.White
-                    )
+                    ),
+                    maxLines = 1
                 )
-                if (showTrafficLight) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(accColor)
-                    )
-                }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = GpsDarkSurface,
-                    border = BorderStroke(1.dp, accColor.copy(alpha = 0.55f))
+                    color = Color.White.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
                 ) {
                     Text(
                         text = "$gnssText | $accText",
                         style = GpsTabularStyle.copy(
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = HeroPillGoldBg
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White
                         ),
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -275,10 +275,11 @@ internal fun GpsCompactStatusBar(
                     Text(
                         text = SmartGpsFormatAndExport.formatDuration(elapsedSeconds),
                         style = GpsTabularStyle.copy(
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF4ADE80)
-                        )
+                            color = PatrolHeritageGold
+                        ),
+                        maxLines = 1
                     )
                 }
             }

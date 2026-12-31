@@ -2,6 +2,10 @@ package com.example.ui.gpscamera
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.view.Surface
 import androidx.activity.compose.BackHandler
@@ -32,7 +36,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,15 +49,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -137,12 +146,43 @@ fun GpsCameraScreen(
     var captureMode by remember { mutableStateOf(GpsCaptureMode.PHOTO) }
     var flashMode by remember { mutableStateOf(GpsFlashMode.AUTO) }
     var timerOption by remember { mutableStateOf(GpsTimerOption.OFF) }
-    var showGrid by remember { mutableStateOf(false) }
-    var showLevel by remember { mutableStateOf(false) }
+    var showGrid by remember { mutableStateOf(true) }
+    var showLevel by remember { mutableStateOf(true) }
+    var orientationLocked by remember { mutableStateOf(false) }
+    var wbAuto by remember { mutableStateOf(true) }
     var aeLocked by remember { mutableStateOf(false) }
+    var autoAiEnabled by remember { mutableStateOf(true) }
     var nightMode by remember { mutableStateOf(false) }
     var selectedTag by remember { mutableStateOf(GpsCaseTag.PATROL) }
     var photoNote by remember { mutableStateOf("") }
+
+    // Tap-to-focus & conditional EV slider (auto-hides after ~3.5s inactivity)
+    var showFocusEv by remember { mutableStateOf(false) }
+    var tapFocusOffset by remember { mutableStateOf(Offset.Zero) }
+    var focusInteractionSeq by remember { mutableIntStateOf(0) }
+    var viewfinderSize by remember { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(focusInteractionSeq, showFocusEv) {
+        if (showFocusEv) {
+            delay(3500L)
+            showFocusEv = false
+        }
+    }
+
+    // Lock / restore activity orientation when user toggles Orientation Lock
+    val activity = remember(context) { context.findCameraHostActivity() }
+    DisposableEffect(orientationLocked, activity) {
+        if (activity != null) {
+            activity.requestedOrientation = if (orientationLocked) {
+                ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
 
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
@@ -257,7 +297,9 @@ fun GpsCameraScreen(
                             note = captureNote,
                             beatName = effectiveBeat,
                             timestampMs = captureTs,
-                            extraDigitalZoom = extraDigitalZoom
+                            extraDigitalZoom = extraDigitalZoom,
+                            storageGb = storageGb,
+                            resolutionLabel = resolutionLabel
                         )
                         isCapturing = false
                         if (saved != null) {
@@ -339,7 +381,9 @@ fun GpsCameraScreen(
                             categoryTag = captureTag,
                             note = captureNote,
                             beatName = effectiveBeat,
-                            timestampMs = captureTs
+                            timestampMs = captureTs,
+                            storageGb = storageGb,
+                            resolutionLabel = resolutionLabel
                         )
                         if (saved != null) {
                             galleryItems = GpsCameraStore.loadEvidenceList(context)
@@ -362,7 +406,7 @@ fun GpsCameraScreen(
         }
     }
 
-    DisposableEffect(hasCameraPermission, lensFacing, captureMode) {
+    DisposableEffect(hasCameraPermission, lensFacing) {
         if (!hasCameraPermission) {
             onDispose { }
         } else {
@@ -510,6 +554,7 @@ fun GpsCameraScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
+                    .onSizeChanged { viewfinderSize = it }
                     .pointerInput(cameraRef, minZoom, unlimitedMaxZoom) {
                         detectTransformGestures { _, _, gestureZoom, _ ->
                             if (gestureZoom != 1f) {
@@ -519,6 +564,9 @@ fun GpsCameraScreen(
                     }
                     .pointerInput(cameraRef) {
                         detectTapGestures { offset ->
+                            tapFocusOffset = offset
+                            showFocusEv = true
+                            focusInteractionSeq++
                             val cam = cameraRef ?: return@detectTapGestures
                             val factory = previewView.meteringPointFactory
                             val pt = factory.createPoint(offset.x, offset.y)
@@ -574,39 +622,66 @@ fun GpsCameraScreen(
                 }
             }
 
-            // Top Bar + Live Telemetry HUD
+            // Helper for applying exposure compensation cleanly
+            val applyEv: (Float) -> Unit = { newEv ->
+                val clamped = newEv.coerceIn(-2f, 2f)
+                evDisplay = clamped
+                if (evMax > evMin && evStep > 0f) {
+                    val idx = kotlin.math.round(clamped / evStep).toInt().coerceIn(evMin, evMax)
+                    evIndex = idx
+                    runCatching { cameraRef?.cameraControl?.setExposureCompensationIndex(idx) }
+                }
+            }
+
+            // Conditional Tap-to-Focus golden ring + adjacent Brightness / EV slider
+            TapFocusRingAndEvOverlay(
+                visible = showFocusEv,
+                focusOffset = if (tapFocusOffset == Offset.Zero && viewfinderSize.width > 0) {
+                    Offset(viewfinderSize.width / 2f, viewfinderSize.height / 2f)
+                } else tapFocusOffset,
+                evDisplayValue = evDisplay,
+                onEvDisplayChange = { newEv ->
+                    focusInteractionSeq++
+                    applyEv(newEv)
+                }
+            )
+
+            // Top Bar + Exact 2-Line Live Telemetry Watermark HUD
             Column(modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
                 GpsCameraTopBar(
-                    hasNote = photoNote.isNotBlank(),
-                    nightMode = nightMode,
-                    gpsLocked = activeGps.isLocked,
-                    showLevel = showLevel,
+                    orientationLocked = orientationLocked,
+                    wbAuto = wbAuto,
                     aeLocked = aeLocked,
-                    showGrid = showGrid,
+                    gridLevelOn = showGrid || showLevel,
                     timer = timerOption,
+                    evDisplay = evDisplay,
+                    evVisible = showFocusEv,
+                    flashMode = flashMode,
+                    autoAiEnabled = autoAiEnabled,
                     onBack = onBack,
-                    onToggleNightMode = {
-                        nightMode = !nightMode
-                        val targetEv = if (nightMode) 1.0f else 0f
-                        evDisplay = targetEv
-                        val idx = if (evStep > 0f) kotlin.math.round(targetEv / evStep).toInt().coerceIn(evMin, evMax) else 0
-                        evIndex = idx
-                        runCatching { cameraRef?.cameraControl?.setExposureCompensationIndex(idx) }
-                        onShowMessage(if (nightMode) "નાઈટ મોડ ચાલુ (ટોર્ચ + EV બૂસ્ટ)" else "નાઈટ મોડ બંધ")
+                    onToggleOrientationLock = {
+                        orientationLocked = !orientationLocked
+                        onShowMessage(if (orientationLocked) "ઓરિએન્ટેશન લોક ચાલુ" else "ઓરિએન્ટેશન ઓટો")
                     },
-                    onToggleGpsLock = {
-                        if (lockedGps != null) {
-                            lockedGps = null
-                            onShowMessage("GPS અનલોક — લાઈવ સેટેલાઈટ ચાલુ")
-                        } else if (liveGps.hasFix) {
-                            lockedGps = liveGps.copy(isLocked = true)
-                            onShowMessage("GPS કોઓર્ડિનેટ લોક થયા ✓")
-                        } else {
-                            onShowMessage("હજી સેટેલાઈટ GPS સિગ્નલ મળ્યું નથી.")
+                    onToggleWbAuto = {
+                        wbAuto = !wbAuto
+                        val cam = cameraRef
+                        if (cam != null) {
+                            if (!wbAuto) {
+                                val pt = previewView.meteringPointFactory.createPoint(
+                                    previewView.width / 2f,
+                                    previewView.height / 2f
+                                )
+                                val action = FocusMeteringAction.Builder(pt, FocusMeteringAction.FLAG_AWB)
+                                    .disableAutoCancel()
+                                    .build()
+                                runCatching { cam.cameraControl.startFocusAndMetering(action) }
+                            } else if (!aeLocked) {
+                                runCatching { cam.cameraControl.cancelFocusAndMetering() }
+                            }
                         }
+                        onShowMessage(if (wbAuto) "WB Auto સક્રિય" else "WB Lock સક્રિય")
                     },
-                    onOpenNote = { showNoteDialog = true },
-                    onToggleLevel = { showLevel = !showLevel },
                     onToggleAeLock = {
                         aeLocked = !aeLocked
                         val cam = cameraRef
@@ -616,7 +691,8 @@ fun GpsCameraScreen(
                                 previewView.height / 2f
                             )
                             if (aeLocked) {
-                                val action = FocusMeteringAction.Builder(pt, FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB)
+                                val flags = if (!wbAuto) FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB else FocusMeteringAction.FLAG_AE
+                                val action = FocusMeteringAction.Builder(pt, flags)
                                     .disableAutoCancel()
                                     .build()
                                 runCatching { cam.cameraControl.startFocusAndMetering(action) }
@@ -624,10 +700,39 @@ fun GpsCameraScreen(
                                 runCatching { cam.cameraControl.cancelFocusAndMetering() }
                             }
                         }
-                        onShowMessage(if (aeLocked) "AE/WB લોક સક્રિય" else "AE/WB ઓટો મોડ")
+                        onShowMessage(if (aeLocked) "AE લોક સક્રિય" else "AE ઓટો મોડ")
                     },
-                    onToggleGrid = { showGrid = !showGrid },
+                    onToggleGridLevel = {
+                        val next = !(showGrid || showLevel)
+                        showGrid = next
+                        showLevel = next
+                    },
                     onCycleTimer = { timerOption = timerOption.next() },
+                    onToggleEvSlider = {
+                        if (showFocusEv) {
+                            showFocusEv = false
+                        } else {
+                            if (tapFocusOffset == Offset.Zero && viewfinderSize.width > 0) {
+                                tapFocusOffset = Offset(viewfinderSize.width / 2f, viewfinderSize.height / 2f)
+                            }
+                            showFocusEv = true
+                            focusInteractionSeq++
+                        }
+                    },
+                    onCycleFlash = { flashMode = flashMode.next() },
+                    onToggleAutoAi = {
+                        autoAiEnabled = !autoAiEnabled
+                        if (autoAiEnabled) {
+                            wbAuto = true
+                            if (aeLocked) {
+                                aeLocked = false
+                                runCatching { cameraRef?.cameraControl?.cancelFocusAndMetering() }
+                            }
+                            onShowMessage("Auto / AI ઑપ્ટિમાઇઝેશન ચાલુ")
+                        } else {
+                            onShowMessage("Auto / AI બંધ (મેન્યુઅલ)")
+                        }
+                    },
                     onOpenSettings = { showSettingsDialog = true }
                 )
 
@@ -637,9 +742,9 @@ fun GpsCameraScreen(
                     gpsFix = activeGps,
                     orientation = orientation,
                     decimalPlaces = settings.decimalPlaces,
-                    beatName = effectiveBeat,
-                    activeNote = photoNote,
-                    resolutionLabel = resolutionLabel
+                    areaName = settings.beatNameOverride.trim(),
+                    resolutionLabel = resolutionLabel,
+                    settings = settings
                 )
 
                 if (activeRecording != null) {
@@ -663,44 +768,33 @@ fun GpsCameraScreen(
                 }
             }
 
-            // Symmetric Left ZOOM Box (56.dp x 256.dp)
-            LeftZoomControlRail(
-                zoomRatio = zoomRatio,
-                minZoom = minZoom,
-                maxZoom = unlimitedMaxZoom,
-                onZoomSelected = applyZoom,
-                modifier = Modifier.align(Alignment.CenterStart)
-            )
-
-            // Symmetric Right BRIGHTNESS / EV Box (56.dp x 256.dp)
-            RightExposureControlRail(
-                evDisplayValue = evDisplay,
-                onEvDisplayChange = { newEv ->
-                    val clamped = newEv.coerceIn(-2f, 2f)
-                    evDisplay = clamped
-                    if (evMax > evMin && evStep > 0f) {
-                        val idx = kotlin.math.round(clamped / evStep).toInt().coerceIn(evMin, evMax)
-                        evIndex = idx
-                        runCatching { cameraRef?.cameraControl?.setExposureCompensationIndex(idx) }
-                    }
-                },
-                modifier = Modifier.align(Alignment.CenterEnd)
-            )
-
-            // Bottom Control Dock (category row removed; safe-area padded above Android nav bar)
+            // Bottom Control Dock: Horizontal Zoom bar + Scrollable 6-Mode strip + One-Handed Shutter Bar
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = 0.68f))
                     .navigationBarsPadding()
-                    .padding(top = 10.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(top = 8.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // UPPERCASE English Mode Toggle: PHOTO • VIDEO
+                // Sleek Horizontal Zoom Slider Bar centered directly above Mode Strip
+                HorizontalZoomSliderBar(
+                    zoomRatio = zoomRatio,
+                    minZoom = minZoom,
+                    maxZoom = unlimitedMaxZoom,
+                    onZoomSelected = applyZoom
+                )
+
+                // Horizontally scrollable mode strip: NIGHT • MACRO • PHOTO • PORTRAIT • VIDEO • PRO
+                val modeScrollState = rememberScrollState()
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(modeScrollState)
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GpsCaptureMode.entries.forEach { mode ->
@@ -712,96 +806,110 @@ fun GpsCameraScreen(
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     if (activeRecording == null) {
+                                        val prev = captureMode
                                         captureMode = mode
-                                        if (mode == GpsCaptureMode.VIDEO && !hasAudioPermission) {
-                                            permLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                        nightMode = (mode == GpsCaptureMode.NIGHT)
+                                        when (mode) {
+                                            GpsCaptureMode.NIGHT -> applyEv(0.8f)
+                                            GpsCaptureMode.PRO -> {
+                                                if (tapFocusOffset == Offset.Zero && viewfinderSize.width > 0) {
+                                                    tapFocusOffset = Offset(viewfinderSize.width / 2f, viewfinderSize.height / 2f)
+                                                }
+                                                showFocusEv = true
+                                                focusInteractionSeq++
+                                            }
+                                            GpsCaptureMode.VIDEO -> {
+                                                if (prev == GpsCaptureMode.NIGHT) applyEv(0f)
+                                                if (!hasAudioPermission) {
+                                                    permLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                                }
+                                            }
+                                            GpsCaptureMode.MACRO -> {
+                                                if (prev == GpsCaptureMode.NIGHT) applyEv(0f)
+                                                cameraRef?.let { cam ->
+                                                    val pt = previewView.meteringPointFactory.createPoint(
+                                                        previewView.width / 2f,
+                                                        previewView.height / 2f
+                                                    )
+                                                    val af = FocusMeteringAction.Builder(pt, FocusMeteringAction.FLAG_AF)
+                                                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                                        .build()
+                                                    runCatching { cam.cameraControl.startFocusAndMetering(af) }
+                                                }
+                                            }
+                                            else -> {
+                                                if (prev == GpsCaptureMode.NIGHT) applyEv(0f)
+                                            }
                                         }
                                     }
                                 }
-                                .padding(horizontal = 20.dp, vertical = 4.dp)
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
                                 .testTag("gps_mode_${mode.name.lowercase(Locale.US)}")
                         ) {
                             Text(
                                 text = mode.labelGu,
                                 style = TextStyle(
                                     fontFamily = HeaderEnglishSansFamily,
-                                    fontSize = 13.sp,
-                                    letterSpacing = 1.2.sp,
+                                    fontSize = 12.sp,
+                                    letterSpacing = 1.0.sp,
                                     fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                    color = if (selected) HeroPillGoldBg else Color.White.copy(alpha = 0.68f)
-                                )
+                                    color = if (selected) CameraHeritageGold else Color.White.copy(alpha = 0.68f)
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                             Spacer(Modifier.height(3.dp))
                             Box(
                                 modifier = Modifier
-                                    .width(if (selected) 26.dp else 0.dp)
+                                    .width(if (selected) 24.dp else 0.dp)
                                     .height(2.5.dp)
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(if (selected) HeaderRoyalGold else Color.Transparent)
+                                    .background(if (selected) CameraHeritageGold else Color.Transparent)
                             )
                         }
                     }
                 }
 
-                // Shutter Bar: Flash Auto (left) | Gold-Ring Shutter (center) | Rotate & Gallery (right)
+                // One-Handed Shutter Row: Flip Camera (left) | Gold-Ring Shutter (center) | Circular Gallery (right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp),
+                        .padding(horizontal = 28.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Left: Flash Auto Button
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Start
-                    ) {
-                        Surface(
-                            color = Color.White.copy(alpha = 0.10f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { flashMode = flashMode.next() }
-                                .testTag("gps_camera_flash_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = when (flashMode) {
-                                        GpsFlashMode.AUTO -> Icons.Filled.FlashAuto
-                                        GpsFlashMode.ON -> Icons.Filled.FlashOn
-                                        GpsFlashMode.OFF -> Icons.Filled.FlashOff
-                                        GpsFlashMode.TORCH -> Icons.Filled.Highlight
-                                    },
-                                    contentDescription = "ફ્લેશ: ${flashMode.labelGu}",
-                                    tint = if (flashMode == GpsFlashMode.OFF) Color.White.copy(alpha = 0.65f) else HeroPillGoldBg,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = flashMode.labelGu,
-                                    style = TextStyle(
-                                        fontFamily = HeaderEnglishSansFamily,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                )
+                    // Left: Circular Selfie / Back Camera Flip Button
+                    IconButton(
+                        onClick = {
+                            if (activeRecording == null) {
+                                lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                                    CameraSelector.LENS_FACING_FRONT
+                                } else {
+                                    CameraSelector.LENS_FACING_BACK
+                                }
                             }
-                        }
+                        },
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .testTag("gps_camera_flip_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FlipCameraAndroid,
+                            contentDescription = "કેમેરા બદલો",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
 
-                    // Center: Large Gold-Ring White Shutter Button
+                    // Center: Large White Shutter Button with Heritage Gold (#B58D31) outer ring
                     Box(
                         modifier = Modifier
                             .size(74.dp)
                             .clip(CircleShape)
-                            .border(4.dp, HeaderRoyalGold, CircleShape)
+                            .border(4.dp, CameraHeritageGold, CircleShape)
                             .padding(5.dp)
                             .clip(CircleShape)
                             .background(
@@ -820,7 +928,7 @@ fun GpsCameraScreen(
                     ) {
                         if (isCapturing) {
                             CircularProgressIndicator(
-                                color = HeaderDeepGreen,
+                                color = CameraForestGreen,
                                 strokeWidth = 2.5.dp,
                                 modifier = Modifier.size(26.dp)
                             )
@@ -834,43 +942,20 @@ fun GpsCameraScreen(
                         }
                     }
 
-                    // Right: Camera Rotate + Gallery Thumbnail
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+                    // Right: Circular Last Captured Photo Gallery Thumbnail with count badge
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .testTag("gps_camera_gallery_btn")
+                            .clickable { showGalleryDialog = true },
+                        contentAlignment = Alignment.Center
                     ) {
-                        IconButton(
-                            onClick = {
-                                if (activeRecording == null) {
-                                    lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                                        CameraSelector.LENS_FACING_FRONT
-                                    } else {
-                                        CameraSelector.LENS_FACING_BACK
-                                    }
-                                }
-                            },
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
-                                .testTag("gps_camera_flip_btn")
-                        ) {
-                            Icon(
-                                Icons.Filled.FlipCameraAndroid,
-                                contentDescription = "કેમેરા બદલો",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.5.dp, HeaderRoyalGold.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
-                                .background(HeaderDeepGreen)
-                                .clickable { showGalleryDialog = true }
-                                .testTag("gps_camera_gallery_btn"),
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, CameraHeritageGold, CircleShape)
+                                .background(CameraForestGreen),
                             contentAlignment = Alignment.Center
                         ) {
                             val latest = galleryItems.firstOrNull()
@@ -883,30 +968,34 @@ fun GpsCameraScreen(
                                 )
                             } else {
                                 Icon(
-                                    Icons.Filled.PhotoLibrary,
+                                    imageVector = Icons.Filled.PhotoLibrary,
                                     contentDescription = "ગેલેરી",
-                                    tint = HeroPillGoldBg,
+                                    tint = CameraGoldLight,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
-                            if (galleryItems.isNotEmpty()) {
-                                Surface(
-                                    color = HeaderDeepGreen.copy(alpha = 0.9f),
-                                    shape = RoundedCornerShape(topStart = 6.dp),
-                                    modifier = Modifier.align(Alignment.BottomEnd)
-                                ) {
-                                    Text(
-                                        text = galleryItems.size.toString(),
-                                        style = TextStyle(
-                                            fontFamily = HeaderEnglishSansFamily,
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = HeroPillGoldBg,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
-                                    )
-                                }
+                        }
+
+                        if (galleryItems.isNotEmpty()) {
+                            Surface(
+                                color = CameraForestGreen,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, CameraHeritageGold),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                            ) {
+                                Text(
+                                    text = galleryItems.size.toString(),
+                                    style = TextStyle(
+                                        fontFamily = HeaderEnglishSansFamily,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CameraGoldLight,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
                             }
                         }
                     }
@@ -975,4 +1064,10 @@ fun GpsCameraScreen(
             onDismiss = { showGalleryDialog = false }
         )
     }
+}
+
+private tailrec fun Context.findCameraHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findCameraHostActivity()
+    else -> null
 }

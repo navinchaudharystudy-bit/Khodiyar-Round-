@@ -112,7 +112,7 @@ fun NavinAiUnifiedHub(
                     onOpenSettings = onOpenSettings,
                     showEmbeddedHeader = false,
                     showModeSwitch = false,
-                    canvasBg = if (palette.isDark) Color(0xFFF6F5F0) else palette.background,
+                    canvasBg = Color.Transparent,
                     onGlobeClick = {
                         activeTab = NavinAiUnifiedTab.GENERAL_CHAT
                         onShowMessage("વેબ સર્ચ માટે સામાન્ય ચેટ ખોલાઈ ગઈ છે.")
@@ -154,11 +154,11 @@ private fun NavinAiModeSegmentedSwitch(
         Column(modifier = Modifier.fillMaxWidth()) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = palette.background,
-                border = BorderStroke(1.dp, palette.border),
+                color = if (palette.isDark) palette.background else com.example.ui.sarthi.SarthiSwitchTrack.copy(alpha = 0.80f),
+                border = BorderStroke(0.8.dp, palette.border.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -188,7 +188,7 @@ private fun NavinAiModeSegmentedSwitch(
                             Icon(
                                 imageVector = Icons.Outlined.AutoAwesome,
                                 contentDescription = null,
-                                tint = if (agentActive) Color.White else palette.primaryOnDarkSafe,
+                                tint = if (agentActive) Color.White else palette.textPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
@@ -197,7 +197,7 @@ private fun NavinAiModeSegmentedSwitch(
                                 fontFamily = NotoSansGujaratiFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
-                                color = if (agentActive) Color.White else palette.primaryOnDarkSafe,
+                                color = if (agentActive) Color.White else palette.textPrimary,
                                 maxLines = 1
                             )
                         }
@@ -222,7 +222,7 @@ private fun NavinAiModeSegmentedSwitch(
                             Icon(
                                 imageVector = Icons.Outlined.ChatBubbleOutline,
                                 contentDescription = null,
-                                tint = if (generalActive) Color.White else palette.primaryOnDarkSafe,
+                                tint = if (generalActive) Color.White else palette.textPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
@@ -231,14 +231,14 @@ private fun NavinAiModeSegmentedSwitch(
                                 fontFamily = NotoSansGujaratiFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
-                                color = if (generalActive) Color.White else palette.primaryOnDarkSafe,
+                                color = if (generalActive) Color.White else palette.textPrimary,
                                 maxLines = 1
                             )
                         }
                     }
                 }
             }
-            HorizontalDivider(thickness = 0.75.dp, color = palette.border.copy(alpha = 0.65f))
+            HorizontalDivider(thickness = 0.8.dp, color = com.example.ui.sarthi.SarthiRoyalGold.copy(alpha = 0.35f))
         }
     }
 }

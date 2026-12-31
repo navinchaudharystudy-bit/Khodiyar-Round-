@@ -93,7 +93,7 @@ fun GpsPatrolScreen(
     var mapReady by remember { mutableStateOf(false) }
     var followLocation by remember { mutableStateOf(true) }
     var statusExpanded by remember { mutableStateOf(false) }
-    var scaleLabel by remember { mutableStateOf("950 m") }
+    var scaleLabel by remember { mutableStateOf("5 m") }
 
     // Persistent offline-first state
     var displaySettings by remember { mutableStateOf(GpsPatrolLocalStore.loadDisplaySettings(context)) }
@@ -369,12 +369,15 @@ fun GpsPatrolScreen(
         }
     }
 
-    LaunchedEffect(mapReady, liveLat, liveLng, liveAcc, headingDeg, followLocation) {
+    LaunchedEffect(mapReady, liveLat, liveLng, liveAcc, headingDeg) {
         if (mapReady && liveLat != null && liveLng != null) {
             mapController.updateLiveLocation(liveLat!!, liveLng!!, liveAcc ?: 0f, headingDeg)
-            if (followLocation && overlayTrip == null && activeGuide == null) {
-                mapController.flyTo(liveLat!!, liveLng!!, 16)
-            }
+        }
+    }
+
+    LaunchedEffect(mapReady, liveLat, liveLng, followLocation) {
+        if (mapReady && liveLat != null && liveLng != null && followLocation && overlayTrip == null && activeGuide == null) {
+            mapController.flyTo(liveLat!!, liveLng!!, 20)
         }
     }
 
@@ -432,28 +435,38 @@ fun GpsPatrolScreen(
         }
     }
 
-    LaunchedEffect(mapReady, markers, displaySettings.showMarkers, displaySettings.showConnections, allStatuses) {
+    val effectiveOfficer = officerName.ifBlank { "N.K. Chaudhari" }
+
+    LaunchedEffect(mapReady, markers, displaySettings.showMarkers, displaySettings.showConnections, allStatuses, liveLat, liveLng) {
         if (!mapReady) return@LaunchedEffect
         val combined = markers.toMutableList()
-        allStatuses.filter { it.latitude != 0.0 && it.longitude != 0.0 }.forEach { st ->
-            combined.add(
-                GpsPatrolMarker(
-                    id = "team_${st.staffId}",
-                    name = st.staffName,
-                    lat = st.latitude,
-                    lng = st.longitude,
-                    emoji = "👮",
-                    visited = true
+        allStatuses
+            .filter { it.latitude != 0.0 && it.longitude != 0.0 }
+            .filter { st ->
+                val isSelfName = st.staffName.trim().equals(effectiveOfficer.trim(), ignoreCase = true)
+                val nearLiveDot = if (liveLat != null && liveLng != null) {
+                    SmartGpsFormatAndExport.haversineMeters(liveLat!!, liveLng!!, st.latitude, st.longitude) < 25.0
+                } else false
+                !isSelfName && !nearLiveDot
+            }
+            .forEach { st ->
+                combined.add(
+                    GpsPatrolMarker(
+                        id = "team_${st.staffId}",
+                        name = st.staffName,
+                        lat = st.latitude,
+                        lng = st.longitude,
+                        emoji = "👮",
+                        visited = true
+                    )
                 )
-            )
-        }
+            }
         mapController.pushGpsMarkersAndConnections(
             GpsPatrolHelpers.buildMarkersOverlayJson(combined, displaySettings)
         )
     }
 
     val effectiveBeat = beatName.ifBlank { "દુબડી બીટ" }
-    val effectiveOfficer = officerName.ifBlank { "N.K. Chaudhari" }
 
     // Statistics target (selected overlay trip, else active patrol, else latest saved trip)
     val statsTrip = overlayTrip ?: if (activePointsParsed.isNotEmpty()) null else patrols.firstOrNull()
@@ -597,8 +610,8 @@ fun GpsPatrolScreen(
                 .fillMaxSize()
                 .background(GpsDarkSurface)
         ) {
-            // Top Header (#0B3624) with ≡ | STATISTICS/MAP pill | ⊕ Layers ⋮
-            Surface(color = HeaderDeepGreen, shadowElevation = 6.dp) {
+            // Top Header (#143627): ≡ | MAP | STATS pill | ⊕ ◇ ⋮ (24×7 સ્ટાફ removed)
+            Surface(color = PatrolForestGreen, shadowElevation = 6.dp) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -611,77 +624,45 @@ fun GpsPatrolScreen(
                         onClick = { scope.launch { drawerState.open() } },
                         modifier = Modifier.testTag("gps_drawer_open_btn")
                     ) {
-                        Icon(Icons.Filled.Menu, contentDescription = "GPS પેટ્રોલિંગ Trips", tint = HeroPillGoldBg)
+                        Icon(Icons.Filled.Menu, contentDescription = "GPS પેટ્રોલિંગ Trips", tint = Color.White)
                     }
 
-                    // Center Pill Tabs: MAP | STATS | 24×7 સ્ટાફ (strictly Admin/Forester/Super Admin)
+                    // Center Compact 2-Option Pill Toggle: MAP | STATS
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        if (isAdminOrForester) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = GpsDropdownBg,
-                                border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.65f))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, PatrolHeritageGold.copy(alpha = 0.60f))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(2.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(2.dp)
-                                ) {
-                                    listOf("MAP", "STATS", "24×7 સ્ટાફ").forEachIndexed { idx, label ->
-                                        val selected = activeTopTab == idx
-                                        Surface(
-                                            onClick = { activeTopTab = idx },
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (selected) HeroPillGoldBg else Color.Transparent,
-                                            modifier = Modifier
-                                                .heightIn(min = 38.dp)
-                                                .testTag("gps_top_tab_$idx")
+                                listOf("MAP", "STATS").forEachIndexed { idx, label ->
+                                    val selected = activeTopTab == idx
+                                    Surface(
+                                        onClick = { activeTopTab = idx },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (selected) PatrolHeritageGold else Color.Transparent,
+                                        modifier = Modifier
+                                            .heightIn(min = 36.dp)
+                                            .testTag("gps_top_tab_$idx")
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
                                         ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier.padding(horizontal = if (idx == 2) 10.dp else 12.dp, vertical = 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = label,
-                                                    fontFamily = if (idx == 2) GujaratiFontFamily else HeaderEnglishSansFamily,
-                                                    fontSize = if (idx == 2) 10.5.sp else 11.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = if (selected) HeaderDeepGreen else Color.White,
-                                                    maxLines = 1
-                                                )
-                                            }
+                                            Text(
+                                                text = label,
+                                                fontFamily = HeaderEnglishSansFamily,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.6.sp,
+                                                color = if (selected) PatrolForestGreen else Color.White,
+                                                maxLines = 1
+                                            )
                                         }
                                     }
-                                }
-                            }
-                        } else {
-                            Surface(
-                                onClick = { activeTopTab = if (activeTopTab == 1) 0 else 1 },
-                                shape = RoundedCornerShape(999.dp),
-                                color = HeroPillGoldBg,
-                                border = BorderStroke(1.dp, HeaderRoyalGold),
-                                modifier = Modifier
-                                    .heightIn(min = 42.dp)
-                                    .testTag("gps_stats_map_toggle_pill")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (activeTopTab == 1) Icons.Filled.Map else Icons.Filled.BarChart,
-                                        contentDescription = null,
-                                        tint = HeaderDeepGreen,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = if (activeTopTab == 1) "MAP" else "STATISTICS",
-                                        fontFamily = HeaderEnglishSansFamily,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = HeaderDeepGreen,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
@@ -754,9 +735,9 @@ fun GpsPatrolScreen(
                 }
             }
 
-            // Main Body: 0 = MAP, 1 = STATISTICS, 2 = 24×7 સ્ટાફ (Admin/Forester only)
-            when {
-                activeTopTab == 1 -> {
+            // Main Body: 0 = MAP, 1 = STATS
+            when (activeTopTab) {
+                1 -> {
                     GpsPatrolStatisticsView(
                         tripTitle = statsTitle,
                         tripDateLabel = statsDateLabel,
@@ -786,242 +767,184 @@ fun GpsPatrolScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                activeTopTab == 2 && isAdminOrForester -> {
-                    GpsPatrolStaffTab(
-                        staffStatuses = allStatuses,
-                        coordFormat = advancedSettings.coordFormat,
-                        trackingEnabled = trackingEnabled,
-                        onToggleTracking = {
-                            if (trackingEnabled) staffGpsViewModel.pauseTracking()
-                            else staffGpsViewModel.enableTrackingWithConsent()
-                        },
-                        onRefreshSync = {
-                            staffGpsViewModel.syncNow()
-                            onShowMessage("સ્ટાફ GPS સ્થિતિ અપડેટ થઈ રહી છે...")
-                        },
-                        onFocusStaffOnMap = { staff ->
-                            overlayTrip = null
-                            activeGuide = null
-                            followLocation = false
-                            activeTopTab = 0
-                            mapController.flyTo(staff.latitude, staff.longitude, 17)
-                        },
-                        onShowAllOnMap = {
-                            overlayTrip = null
-                            activeGuide = null
-                            followLocation = false
-                            activeTopTab = 0
-                            onShowMessage("નકશા પર બધા સ્ટાફની પિન દર્શાવવામાં આવી છે.")
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
                 else -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    EarthViewLeafletMap(
-                        controller = mapController,
-                        modifier = Modifier.fillMaxSize(),
-                        onMapReady = { mapReady = true },
-                        onPinClick = { id ->
-                            markers.firstOrNull { it.id == id }?.let { mk ->
-                                onShowMessage("${mk.emoji} ${mk.name}: ${mk.description.ifBlank { SmartGpsFormatAndExport.formatCoord7(mk.lat) }}")
-                            }
-                        },
-                        onLongPressDropPin = { lat, lng ->
-                            pendingMarkerCoord = lat to lng
-                            showNewMarkerDialog = true
-                        },
-                        onScaleChanged = { label -> scaleLabel = label }
-                    )
+                    // Full-bleed satellite forest map from top header to bottom edge (status bar floats translucently over bottom)
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        EarthViewLeafletMap(
+                            controller = mapController,
+                            modifier = Modifier.fillMaxSize(),
+                            onMapReady = { mapReady = true },
+                            onPinClick = { id ->
+                                markers.firstOrNull { it.id == id }?.let { mk ->
+                                    onShowMessage("${mk.emoji} ${mk.name}: ${mk.description.ifBlank { SmartGpsFormatAndExport.formatCoord7(mk.lat) }}")
+                                }
+                            },
+                            onLongPressDropPin = { lat, lng ->
+                                pendingMarkerCoord = lat to lng
+                                showNewMarkerDialog = true
+                            },
+                            onScaleChanged = { label -> scaleLabel = label }
+                        )
 
-                    // Active Guide / Overlay Trip Top Banner
-                    if (activeGuide != null || overlayTrip != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = GpsDarkPanel.copy(alpha = 0.92f),
-                            border = BorderStroke(1.dp, if (activeGuide != null) Color(0xFF4ADE80) else HeaderRoyalGold),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 10.dp, start = 12.dp, end = 12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        // Active Guide / Overlay Trip Top Banner
+                        if (activeGuide != null || overlayTrip != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = GpsDarkPanel.copy(alpha = 0.92f),
+                                border = BorderStroke(1.dp, if (activeGuide != null) Color(0xFF4ADE80) else HeaderRoyalGold),
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 10.dp, start = 12.dp, end = 12.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (activeGuide != null) Icons.Filled.Navigation else Icons.Filled.Route,
-                                    contentDescription = null,
-                                    tint = if (activeGuide != null) Color(0xFF4ADE80) else HeroPillGoldBg,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = activeGuide?.let {
-                                        "${if (it.reversed) "Reverse Guide" else "Guide"}: ${it.tripName}"
-                                    } ?: "Trip: ${tripMetaMap[overlayTrip?.id]?.customName?.ifBlank { overlayTrip?.beat } ?: overlayTrip?.beat.orEmpty()}",
-                                    fontFamily = GujaratiFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                IconButton(
-                                    onClick = { activeGuide = null; overlayTrip = null },
-                                    modifier = Modifier.size(36.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Clear", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = if (activeGuide != null) Icons.Filled.Navigation else Icons.Filled.Route,
+                                        contentDescription = null,
+                                        tint = if (activeGuide != null) Color(0xFF4ADE80) else HeroPillGoldBg,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = activeGuide?.let {
+                                            "${if (it.reversed) "Reverse Guide" else "Guide"}: ${it.tripName}"
+                                        } ?: "Trip: ${tripMetaMap[overlayTrip?.id]?.customName?.ifBlank { overlayTrip?.beat } ?: overlayTrip?.beat.orEmpty()}",
+                                        fontFamily = GujaratiFontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    IconButton(
+                                        onClick = { activeGuide = null; overlayTrip = null },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Clear", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Right-side Zoom & My Location circular translucent buttons
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (advancedSettings.showZoomButtons) {
-                            GpsCircularMapButton(
-                                icon = Icons.Filled.Add,
-                                contentDescription = "Zoom In",
-                                tag = "gps_zoom_in_btn",
-                                onClick = { mapController.zoomIn() }
-                            )
-                            GpsCircularMapButton(
-                                icon = Icons.Filled.Remove,
-                                contentDescription = "Zoom Out",
-                                tag = "gps_zoom_out_btn",
-                                onClick = { mapController.zoomOut() }
-                            )
-                        }
-                        if (advancedSettings.showMyLocationButton) {
-                            GpsCircularMapButton(
-                                icon = Icons.Filled.MyLocation,
-                                contentDescription = "My Location",
-                                tint = if (followLocation) HeroPillGoldBg else Color.White,
-                                borderColor = if (followLocation) HeroPillGoldBg else HeaderRoyalGold.copy(alpha = 0.45f),
-                                tag = "gps_my_location_btn",
-                                onClick = {
-                                    followLocation = !followLocation
-                                    if (liveLat != null && liveLng != null) {
-                                        mapController.flyTo(liveLat!!, liveLng!!, 17)
-                                    } else {
-                                        onShowMessage("GPS લોકેશન મેળવી રહ્યા છીએ...")
-                                    }
+                        // Bottom-left accurate meter scale bar floating right above the translucent status bar
+                        GpsScaleBarBadge(
+                            label = scaleLabel,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .navigationBarsPadding()
+                                .padding(start = 14.dp, bottom = if (advancedSettings.showStatusPanel) 62.dp else 14.dp)
+                        )
+
+                        // Single right-edge vertical column: +, -, ◎ (gold), ▶ (start/pause recording)
+                        GpsRightControlsColumn(
+                            isTracking = activePatrol.isTracking,
+                            isPaused = activePatrol.isPaused,
+                            onZoomIn = { mapController.zoomIn() },
+                            onZoomOut = { mapController.zoomOut() },
+                            onMyLocation = {
+                                followLocation = true
+                                if (liveLat != null && liveLng != null) {
+                                    mapController.flyTo(liveLat!!, liveLng!!, 21)
+                                } else {
+                                    onShowMessage("GPS લોકેશન મેળવી રહ્યા છીએ...")
                                 }
-                            )
-                        }
-                    }
-
-                    // Bottom-left Live Scale Bar
-                    GpsScaleBarBadge(
-                        label = scaleLabel,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 12.dp, bottom = 14.dp)
-                    )
-
-                    // Bottom-right Big Red Circular Record / Pause / Stop button (Auto-Switches GPS Mode)
-                    GpsRecordFabCluster(
-                        isTracking = activePatrol.isTracking,
-                        isPaused = activePatrol.isPaused,
-                        onRecordOrPause = {
-                            when {
-                                !activePatrol.isTracking -> {
-                                    if (!hasLocPerm) {
-                                        permLauncher.launch(
-                                            arrayOf(
-                                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            },
+                            onRecordOrPause = {
+                                when {
+                                    !activePatrol.isTracking -> {
+                                        if (!hasLocPerm) {
+                                            permLauncher.launch(
+                                                arrayOf(
+                                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                                )
                                             )
-                                        )
-                                    } else {
-                                        overlayTrip = null
-                                        localRecordedPoints = emptyList()
-                                        sessionStartedAtMs = System.currentTimeMillis()
-                                        // Auto High-Accuracy Mode on Record
-                                        val next = advancedSettings.copy(gpsPowerMode = GpsPowerAutoMode.ACTIVE_HIGH_ACCURACY)
-                                        advancedSettings = next
-                                        GpsPatrolLocalStore.saveAdvancedSettings(context, next)
-                                        staffGpsViewModel.setPowerMode(SmartGpsPowerMode.HIGH_ACCURACY)
-                                        onStartPatrol(effectiveBeat)
+                                        } else {
+                                            overlayTrip = null
+                                            localRecordedPoints = emptyList()
+                                            sessionStartedAtMs = System.currentTimeMillis()
+                                            val next = advancedSettings.copy(gpsPowerMode = GpsPowerAutoMode.ACTIVE_HIGH_ACCURACY)
+                                            advancedSettings = next
+                                            GpsPatrolLocalStore.saveAdvancedSettings(context, next)
+                                            staffGpsViewModel.setPowerMode(SmartGpsPowerMode.HIGH_ACCURACY)
+                                            onStartPatrol(effectiveBeat)
+                                        }
                                     }
+                                    activePatrol.isPaused -> onResumePatrol()
+                                    else -> onPausePatrol()
                                 }
-                                activePatrol.isPaused -> onResumePatrol()
-                                else -> onPausePatrol()
-                            }
-                        },
-                        onStop = {
-                            if (advancedSettings.askBeforeEnding) {
-                                showStopDialog = true
-                            } else {
-                                // Auto Passive Mode on Stop/Save
-                                val next = advancedSettings.copy(gpsPowerMode = GpsPowerAutoMode.POWER_SAVER_PASSIVE)
-                                advancedSettings = next
-                                GpsPatrolLocalStore.saveAdvancedSettings(context, next)
-                                staffGpsViewModel.setPowerMode(SmartGpsPowerMode.PASSIVE)
-                                GpsPatrolLocalStore.clearActiveTripDraft(context)
-                                onEndPatrol("", true)
-                            }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 14.dp, bottom = 14.dp)
-                    )
-                }
+                            },
+                            onStop = {
+                                if (advancedSettings.askBeforeEnding) {
+                                    showStopDialog = true
+                                } else {
+                                    val next = advancedSettings.copy(gpsPowerMode = GpsPowerAutoMode.POWER_SAVER_PASSIVE)
+                                    advancedSettings = next
+                                    GpsPatrolLocalStore.saveAdvancedSettings(context, next)
+                                    staffGpsViewModel.setPowerMode(SmartGpsPowerMode.PASSIVE)
+                                    GpsPatrolLocalStore.clearActiveTripDraft(context)
+                                    onEndPatrol("", true)
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .navigationBarsPadding()
+                                .padding(end = 14.dp, bottom = if (advancedSettings.showStatusPanel) 64.dp else 14.dp)
+                        )
 
-                // Bottom Persistent Compact Status Bar (Safe Area Protected)
-                if (advancedSettings.showStatusPanel) {
-                    GpsCompactStatusBar(
-                        expanded = statusExpanded,
-                        onToggleExpand = { statusExpanded = !statusExpanded },
-                        speedKmh = liveSpeedKmh,
-                        gnssInfo = gnssInfo,
-                        accuracyMeters = liveAcc ?: activePatrol.lastAccuracyMeters.takeIf { it > 0f },
-                        liveLat = liveLat,
-                        liveLng = liveLng,
-                        liveAlt = liveAlt,
-                        headingDeg = headingDeg,
-                        elapsedSeconds = activePatrol.elapsedSeconds,
-                        distanceKm = activePatrol.distanceMeters / 1000.0,
-                        isTracking = activePatrol.isTracking,
-                        tracking24x7Enabled = trackingEnabled,
-                        showTrafficLight = advancedSettings.showTrafficLight,
-                        activeGpsMode = advancedSettings.gpsPowerMode,
-                        coordFormat = advancedSettings.coordFormat,
-                        distanceUnit = advancedSettings.distanceUnit,
-                        altitudeUnit = advancedSettings.altitudeUnit,
-                        movementDurationSec = movementDurationOverrideSec ?: activePatrol.elapsedSeconds,
-                        onSelectGpsMode = { mode ->
-                            val next = advancedSettings.copy(gpsPowerMode = mode)
-                            advancedSettings = next
-                            GpsPatrolLocalStore.saveAdvancedSettings(context, next)
-                            val mapped = when (mode) {
-                                GpsPowerAutoMode.ACTIVE_HIGH_ACCURACY -> SmartGpsPowerMode.HIGH_ACCURACY
-                                GpsPowerAutoMode.BALANCED -> SmartGpsPowerMode.BALANCED
-                                GpsPowerAutoMode.POWER_SAVER_PASSIVE -> SmartGpsPowerMode.PASSIVE
-                                GpsPowerAutoMode.OFF_MANUAL -> SmartGpsPowerMode.ULTRA_ECO
-                            }
-                            staffGpsViewModel.setPowerMode(mapped)
-                            onShowMessage("GPS મોડ બદલાયો: ${mode.shortLabel}")
-                        },
-                        onToggle24x7 = {
-                            if (trackingEnabled) staffGpsViewModel.pauseTracking()
-                            else staffGpsViewModel.enableTrackingWithConsent()
-                        },
-                        onOpenCamera = onOpenGpsCamera,
-                        onOpenSos = onOpenSos,
-                        onCopyCoords = {
-                            val txt = GpsPatrolHelpers.formatCoordinatePair(liveLat, liveLng, advancedSettings.coordFormat)
-                            SmartGpsFormatAndExport.copyText(context, "GPS Coordinates", txt)
-                            onShowMessage("કોઓર્ડિનેટ્સ કોપી થયા.")
+                        // Bottom Translucent Dark-Green Geo Tracker Status Bar (anchored above safe-area)
+                        if (advancedSettings.showStatusPanel) {
+                            GpsCompactStatusBar(
+                                expanded = statusExpanded,
+                                onToggleExpand = { statusExpanded = !statusExpanded },
+                                speedKmh = liveSpeedKmh,
+                                gnssInfo = gnssInfo,
+                                accuracyMeters = liveAcc ?: activePatrol.lastAccuracyMeters.takeIf { it > 0f },
+                                liveLat = liveLat,
+                                liveLng = liveLng,
+                                liveAlt = liveAlt,
+                                headingDeg = headingDeg,
+                                elapsedSeconds = activePatrol.elapsedSeconds,
+                                distanceKm = activePatrol.distanceMeters / 1000.0,
+                                isTracking = activePatrol.isTracking,
+                                tracking24x7Enabled = trackingEnabled,
+                                showTrafficLight = advancedSettings.showTrafficLight,
+                                activeGpsMode = advancedSettings.gpsPowerMode,
+                                coordFormat = advancedSettings.coordFormat,
+                                distanceUnit = advancedSettings.distanceUnit,
+                                altitudeUnit = advancedSettings.altitudeUnit,
+                                movementDurationSec = movementDurationOverrideSec ?: activePatrol.elapsedSeconds,
+                                onSelectGpsMode = { mode ->
+                                    val next = advancedSettings.copy(gpsPowerMode = mode)
+                                    advancedSettings = next
+                                    GpsPatrolLocalStore.saveAdvancedSettings(context, next)
+                                    val mapped = when (mode) {
+                                        GpsPowerAutoMode.ACTIVE_HIGH_ACCURACY -> SmartGpsPowerMode.HIGH_ACCURACY
+                                        GpsPowerAutoMode.BALANCED -> SmartGpsPowerMode.BALANCED
+                                        GpsPowerAutoMode.POWER_SAVER_PASSIVE -> SmartGpsPowerMode.PASSIVE
+                                        GpsPowerAutoMode.OFF_MANUAL -> SmartGpsPowerMode.ULTRA_ECO
+                                    }
+                                    staffGpsViewModel.setPowerMode(mapped)
+                                    onShowMessage("GPS મોડ બદલાયો: ${mode.shortLabel}")
+                                },
+                                onToggle24x7 = {
+                                    if (trackingEnabled) staffGpsViewModel.pauseTracking()
+                                    else staffGpsViewModel.enableTrackingWithConsent()
+                                },
+                                onOpenCamera = onOpenGpsCamera,
+                                onOpenSos = onOpenSos,
+                                onCopyCoords = {
+                                    val txt = GpsPatrolHelpers.formatCoordinatePair(liveLat, liveLng, advancedSettings.coordFormat)
+                                    SmartGpsFormatAndExport.copyText(context, "GPS Coordinates", txt)
+                                    onShowMessage("કોઓર્ડિનેટ્સ કોપી થયા.")
+                                },
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
                         }
-                    )
-                }
+                    }
                 }
             }
         }
