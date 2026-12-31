@@ -90,10 +90,14 @@ fun HomeDashboardScreen(
     unreadNotificationsCount: Int = 0,
     onQuickGpsCamera: () -> Unit = {},
     onQuickRegisters: () -> Unit = {},
+    onQuickSettings: () -> Unit = {},
+    onQuickSmartMeasure: () -> Unit = {},
     onQuickSos: () -> Unit,
     onShowMessage: (String) -> Unit,
     lionProfiles: List<LionProfileEntity> = emptyList(),
     lionSightings: List<LionSightingEntity> = emptyList(),
+    fallbackDisplayName: String = "",
+    fallbackAssignedArea: String = "",
     headerContent: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -139,6 +143,14 @@ fun HomeDashboardScreen(
             UserRole.BEAT_3_GUARD -> "વિછૂડા બીટ"
             else -> ForestCatalogs.normalizeBeatName(session.assignedBeat).ifBlank { session.role.badgeTitle }
         }
+    }
+
+    val heroShortName = remember(session.displayName, fallbackDisplayName) {
+        formatHeroShortName(session.displayName.ifBlank { fallbackDisplayName })
+    }
+    val heroAssignedArea = remember(session.assignedBeat, fallbackAssignedArea, roleSubtitle) {
+        val rawBeat = session.assignedBeat.ifBlank { fallbackAssignedArea }.trim()
+        ForestCatalogs.normalizeBeatName(rawBeat).ifBlank { roleSubtitle }
     }
 
     val revenueAlertsToday = remember(todayWildlife, beatBoundaries) {
@@ -408,14 +420,15 @@ fun HomeDashboardScreen(
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                     Text(
-                                        text = "N.K. Chaudhari",
+                                        text = heroShortName,
                                         fontFamily = HeaderEnglishSansFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
                                         lineHeight = 16.sp,
                                         color = Color.White,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("hero_dynamic_name_text")
                                     )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -428,7 +441,7 @@ fun HomeDashboardScreen(
                                             modifier = Modifier.size(12.dp)
                                         )
                                         Text(
-                                            text = "દુબડી બીટ",
+                                            text = heroAssignedArea,
                                             fontFamily = GujaratiFontFamily,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 11.5.sp,
@@ -707,20 +720,8 @@ fun HomeDashboardScreen(
             Spacer(Modifier.height(6.dp))
             val actions = listOf(
                 // Row 1
-                QuickActionItem("હાજરી નોંધો", Icons.Filled.HowToReg, "quick_attendance", onClick = onQuickAttendance),
-                QuickActionItem("દૈનિક ડાયરી", Icons.Filled.MenuBook, "quick_diary", onClick = onQuickDiary),
-                QuickActionItem("ડિજિટલ ફૂટપ્રિન્ટ", Icons.Filled.Fingerprint, "quick_digital_diary", onClick = onQuickDigitalDiary),
-                // Row 2 (Separate tabs: Water Point, Naka, POR)
-                QuickActionItem("વોટર પોઈન્ટ", Icons.Filled.WaterDrop, "quick_water_point", onClick = onQuickWaterPoint),
-                QuickActionItem("નાકા નોંધ", Icons.Filled.DirectionsCar, "quick_naka", onClick = onQuickNaka),
-                QuickActionItem("POR / ઘટના", Icons.Filled.Gavel, "quick_incident_por", onClick = onQuickPor),
-                // Row 3 (Unified GPS પેટ્રોલિંગ, Task Manager, WhatsApp Report)
                 QuickActionItem("GPS પેટ્રોલિંગ", Icons.Filled.Public, "quick_smart_gps_3d_patrol", onClick = onQuickPatrol),
-                QuickActionItem("ટાસ્ક મેનેજર", Icons.Filled.TaskAlt, "quick_task_manager", onClick = onQuickTaskManager),
-                QuickActionItem("WhatsApp રિપોર્ટ", Icons.Filled.Share, "one_click_whatsapp_report_btn") { triggerOneClickWhatsAppReport() },
-                // Row 4
-                QuickActionItem("કર્મચારી વૃક્ષ", Icons.Filled.Groups, "home_card_staff_tree", onClick = onQuickStaffTree),
-                QuickActionItem("દસ્તાવેજ વ્યવસ્થાપન", Icons.Filled.Folder, "quick_documents_vault", onClick = onQuickDocuments),
+                QuickActionItem("દૈનિક ડાયરી", Icons.Filled.MenuBook, "quick_diary", onClick = onQuickDiary),
                 QuickActionItem(
                     title = "સૂચના",
                     icon = Icons.Filled.Notifications,
@@ -728,10 +729,18 @@ fun HomeDashboardScreen(
                     badgeCount = unreadNotificationsCount,
                     onClick = onQuickNotifications
                 ),
-                // Row 5 (Symmetrical 5x3 grid)
+                // Row 2
+                QuickActionItem("વોટર પોઈન્ટ", Icons.Filled.WaterDrop, "quick_water_point", onClick = onQuickWaterPoint),
+                QuickActionItem("FOR", Icons.Filled.Gavel, "quick_incident_por", onClick = onQuickPor),
+                QuickActionItem("દસ્તાવેજ વ્યવસ્થાપન", Icons.Filled.Folder, "quick_documents_vault", onClick = onQuickDocuments),
+                // Row 3
+                QuickActionItem("કર્મચારી વૃક્ષ", Icons.Filled.Groups, "home_card_staff_tree", onClick = onQuickStaffTree),
                 QuickActionItem("વિભાગ પદાનુક્રમ", Icons.Filled.AccountTree, "quick_department_hierarchy", onClick = onQuickHierarchy),
                 QuickActionItem("હોકાયંત્ર", Icons.Filled.Explore, "quick_offline_compass", onClick = { showCompassModal = true }),
-                QuickActionItem("GPS કેમેરા", Icons.Filled.PhotoCamera, "quick_gps_camera", onClick = onQuickGpsCamera)
+                // Row 4
+                QuickActionItem("ડિજિટલ મેપ", Icons.Filled.Map, "quick_digital_map", onClick = onQuickDigitalMap),
+                QuickActionItem("સેટિંગ્સ", Icons.Filled.Settings, "quick_settings", onClick = onQuickSettings),
+                QuickActionItem("AI માપન", Icons.Filled.Straighten, "quick_smart_measure", onClick = onQuickSmartMeasure)
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -975,3 +984,22 @@ private fun GoldWaveSwirlFlourish(
         )
     }
 }
+
+private fun formatHeroShortName(rawName: String): String {
+    val clean = rawName.trim()
+    if (clean.isBlank()) return "વન સ્ટાફ"
+    // Already formatted with initials (e.g., "N.K. Chaudhari") or compact enough
+    if (clean.contains(".") || clean.length <= 16) return clean
+    val parts = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+    return when {
+        parts.size >= 3 && parts.all { it.first().code < 128 } -> {
+            val initials = parts.dropLast(1).joinToString(".") { it.first().uppercaseChar().toString() }
+            "$initials. ${parts.last()}"
+        }
+        parts.size == 2 && parts.all { it.first().code < 128 } && clean.length > 16 -> {
+            "${parts.first().first().uppercaseChar()}. ${parts.last()}"
+        }
+        else -> clean
+    }
+}
+

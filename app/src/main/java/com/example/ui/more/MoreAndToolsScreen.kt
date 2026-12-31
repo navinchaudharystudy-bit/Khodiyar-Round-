@@ -80,7 +80,7 @@ enum class MoreModule(val title: String, val subtitle: String, val icon: ImageVe
     NAKA_REGISTER("નાકા નોંધ", "વાહન પ્રવેશ/બહાર, મુલાકાતી અને શંકાસ્પદ નોંધ", Icons.Filled.DirectionsCar),
     INCIDENT_POR("POR / ઘટના", "પ્રાથમિક ઘટના અને અધિકૃત POR રજીસ્ટર", Icons.Filled.Gavel),
     GPS_PATROL("GPS પેટ્રોલિંગ", "ઓફલાઈન Geo-Tracker નકશો, ટ્રેકિંગ, આંકડા અને સેટિંગ્સ", Icons.Filled.Public),
-    STAFF_GPS_TRACKING("24x7 સ્ટાફ GPS ટ્રેકિંગ", "લાઇવ ટીમ લોકેશન, પ્લેબેક, 24ક. રિપોર્ટ અને PDF/Excel/KML", Icons.Filled.MyLocation),
+    STAFF_GPS_TRACKING("24×7 સ્ટાફ GPS ટ્રેકિંગ", "લાઇવ ટીમ લોકેશન, પ્લેબેક, 24ક. રિપોર્ટ અને PDF/Excel/KML", Icons.Filled.MyLocation),
     DEPARTMENT_HIERARCHY("વિભાગ પદાનુક્રમ / Department Hierarchy", "7-લેવલ પદાનુક્રમ, સંપર્ક ડિરેક્ટરી અને PDF/WhatsApp", Icons.Filled.ManageAccounts),
     STAFF_TREE("કર્મચારી વૃક્ષ / Staff Tree", "ઝૂમ કરી શકાય તેવું વંશવૃક્ષ, ડિજિટલ પ્રોફાઈલ અને A3 PDF/PNG", Icons.Filled.AccountTree),
     EARTH_VIEW_3D("3D Map / Earth View", "સેટેલાઇટ, 3D ટેરેન, માપન, પિન અને GPX/KML", Icons.Filled.Public),
@@ -90,12 +90,13 @@ enum class MoreModule(val title: String, val subtitle: String, val icon: ImageVe
     DOCUMENTS("દસ્તાવેજ વ્યવસ્થાપન", "પરિપત્રો, ફાયર યોજના અને POR દસ્તાવેજો", Icons.Filled.Folder),
     NOTIFICATIONS("નોટિફિકેશન", "એલર્ટ, પેટ્રોલિંગ/POR/વેટ સૂચનાઓ અને ટાસ્ક રિમાઈન્ડર", Icons.Filled.Notifications),
     SECURITY_AUDIT("સુરક્ષા ઓડિટ", "લોગિન હિસ્ટ્રી, સિંક સ્ટેટસ, રોલ પરવાનગી અને ઓડિટ લોગ", Icons.Filled.VerifiedUser),
-    REPORTS_EXPORT("માસિક રિપોર્ટ અને એક્સપોર્ટ", "12 રિપોર્ટ પ્રકાર • Excel (.xlsx), CSV, PDF", Icons.Filled.Assessment),
+    REPORTS_EXPORT("માસિક રિપોર્ટ", "Excel, CSV અને PDF એક્સપોર્ટ", Icons.Filled.Assessment),
     BACKUP_SYNC("ડેટા બેકઅપ અને સિંક", "ક્લાઉડ સિંક, રિસ્ટોર અને JSON બેકઅપ", Icons.Filled.CloudSync),
     PROFILE_SETTINGS("સ્ટાફ પ્રોફાઇલ અને સેટિંગ્સ", "ભૂમિકા, 4-અંક PIN સુરક્ષા, ડાર્ક મોડ અને લોગઆઉટ", Icons.Filled.ManageAccounts),
     USER_MANAGEMENT("એકાઉન્ટ મેનેજમેન્ટ", "લોગિન એકાઉન્ટ્સ, દૂર (Remove) અને રોલ કંટ્રોલ (સુપર એડમિન)", Icons.Filled.AdminPanelSettings),
     PASSWORD_MANAGEMENT("પાસવર્ડ (PIN) મેનેજમેન્ટ", "ભૂમિકા મુજબ સુરક્ષિત PIN/પાસવર્ડ અપડેટ (સુપર એડમિન / વનપાલ)", Icons.Filled.Key),
     SMART_MEASURE("AI માપન અને ગણતરી", "ઓપ્ટિકલ કેલિબ્રેશન, વૃક્ષ ઊંચાઈ, લાકડા ઘનફળ અને AI કાઉન્ટ", Icons.Filled.Straighten),
+    SETTINGS("સેટિંગ્સ", "પ્રોફાઈલ, એકાઉન્ટ, PIN, બેકઅપ, સિંક અને સુરક્ષા ઓડિટ", Icons.Filled.Settings),
     APP_CREATOR("એપ નિર્માતા • હેલ્પ સેન્ટર", "N.K. Chaudhari • સંપર્ક, સોશિયલ અને હેલ્પ સેન્ટર", Icons.Filled.WorkspacePremium)
 }
 
@@ -212,11 +213,34 @@ fun MoreHubScreen(
     onUpdateHodoOptions: suspend (List<String>) -> Result<com.example.data.model.DynamicRoleConfig> = { Result.success(roleConfig) }
 ) {
     var showPasswordMgmtDialog by remember { mutableStateOf(false) }
+    var openedFromSettings by remember { mutableStateOf(false) }
+    val isSuperAdmin = accessLevel == com.example.data.model.AccessLevel.SUPER_ADMIN
     val canManagePasswords = remember(accessLevel) {
         com.example.data.model.RolePasswordPolicy.canManagePasswords(accessLevel)
     }
+    val pendingAccountRequestsCount = remember(isSuperAdmin, accessUsers) {
+        if (isSuperAdmin) {
+            accessUsers.count {
+                it.verificationStatus == com.example.data.model.UserAccessRecord.STATUS_PENDING
+            }
+        } else 0
+    }
+    val isSettingsSubModule = initialModule == MoreModule.PROFILE_SETTINGS ||
+        initialModule == MoreModule.USER_MANAGEMENT ||
+        initialModule == MoreModule.PASSWORD_MANAGEMENT ||
+        initialModule == MoreModule.BACKUP_SYNC ||
+        initialModule == MoreModule.SECURITY_AUDIT
+    val navigateBackFromModule: () -> Unit = {
+        if (openedFromSettings && isSettingsSubModule) {
+            onModuleOpened(MoreModule.SETTINGS)
+            openedFromSettings = false
+        } else {
+            openedFromSettings = false
+            onModuleOpened(null)
+        }
+    }
     if (initialModule != null) {
-        BackHandler { onModuleOpened(null) }
+        BackHandler { navigateBackFromModule() }
         if (initialModule == MoreModule.DIGITAL_MAP) {
             DigitalForestMapScreen(
                 session = session,
@@ -265,7 +289,12 @@ fun MoreHubScreen(
             resetKey = initialModule,
             modifier = Modifier.fillMaxSize(),
             header = {
-            if (
+            if (initialModule == MoreModule.SETTINGS) {
+                SettingsHubHeader(
+                    isDark = session.darkMode,
+                    onBack = navigateBackFromModule
+                )
+            } else if (
                 initialModule == MoreModule.WATER_POINTS ||
                 initialModule == MoreModule.NAKA_REGISTER ||
                 initialModule == MoreModule.INCIDENT_POR ||
@@ -292,7 +321,7 @@ fun MoreHubScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
-                            onClick = { onModuleOpened(null) },
+                            onClick = navigateBackFromModule,
                             modifier = Modifier.testTag("water_naka_back_button")
                         ) {
                             Icon(
@@ -324,7 +353,7 @@ fun MoreHubScreen(
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { onModuleOpened(null) }) {
+                        IconButton(onClick = navigateBackFromModule) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "પાછા જાઓ")
                         }
                         Text(
@@ -610,6 +639,35 @@ fun MoreHubScreen(
                     }
                 }
 
+                MoreModule.SETTINGS -> SettingsHubScreen(
+                    session = session,
+                    syncState = syncState,
+                    pendingSyncCount = pendingSyncCount,
+                    pendingAccountRequestsCount = pendingAccountRequestsCount,
+                    isSuperAdmin = isSuperAdmin,
+                    canManagePasswords = canManagePasswords,
+                    onManualSync = onManualSync,
+                    onOpenProfileSettings = {
+                        openedFromSettings = true
+                        onModuleOpened(MoreModule.PROFILE_SETTINGS)
+                    },
+                    onOpenUserManagement = {
+                        openedFromSettings = true
+                        onModuleOpened(MoreModule.USER_MANAGEMENT)
+                    },
+                    onOpenPasswordManagement = {
+                        if (canManagePasswords) showPasswordMgmtDialog = true
+                    },
+                    onOpenBackupSync = {
+                        openedFromSettings = true
+                        onModuleOpened(MoreModule.BACKUP_SYNC)
+                    },
+                    onOpenSecurityAudit = {
+                        openedFromSettings = true
+                        onModuleOpened(MoreModule.SECURITY_AUDIT)
+                    }
+                )
+
                 MoreModule.SMART_MEASURE -> {
                     LaunchedEffect(initialModule) {
                         onModuleOpened(null)
@@ -635,16 +693,19 @@ fun MoreHubScreen(
         )
     } else {
         val visibleModules = remember(accessLevel) {
-            MoreModule.entries.filter { mod ->
-                when (mod) {
-                    MoreModule.USER_MANAGEMENT -> accessLevel == com.example.data.model.AccessLevel.SUPER_ADMIN
-                    MoreModule.PASSWORD_MANAGEMENT -> com.example.data.model.RolePasswordPolicy.canManagePasswords(accessLevel)
-                    MoreModule.STAFF_GPS_TRACKING -> accessLevel == com.example.data.model.AccessLevel.SUPER_ADMIN ||
-                        accessLevel == com.example.data.model.AccessLevel.OFFICER ||
-                        accessLevel == com.example.data.model.AccessLevel.ADMIN
-                    MoreModule.EARTH_VIEW_3D -> false // Merged into unified GPS પેટ્રોલિંગ (GPS_PATROL)
-                    else -> true
+            buildList {
+                add(MoreModule.SETTINGS)
+                add(MoreModule.REPORTS_EXPORT)
+                add(MoreModule.TASK_MANAGEMENT)
+                add(MoreModule.FIRE_MANAGEMENT)
+                if (accessLevel == com.example.data.model.AccessLevel.SUPER_ADMIN ||
+                    accessLevel == com.example.data.model.AccessLevel.OFFICER ||
+                    accessLevel == com.example.data.model.AccessLevel.ADMIN
+                ) {
+                    add(MoreModule.STAFF_GPS_TRACKING)
                 }
+                add(MoreModule.NAKA_REGISTER)
+                add(MoreModule.DIGITAL_DIARY)
             }
         }
         // Main More Menu Hub
@@ -680,22 +741,24 @@ fun MoreHubScreen(
 
             items(visibleModules, key = { it.name }) { module ->
                 val isCreatorCard = module == MoreModule.APP_CREATOR
-                val isAdminUsersCard = module == MoreModule.USER_MANAGEMENT
+                val isSettingsCard = module == MoreModule.SETTINGS
                 val badge = when (module) {
                     MoreModule.NOTIFICATIONS -> notifications.count { !it.read }
                     MoreModule.FIRE_MANAGEMENT -> tasks.count { isFireTaskCategory(it.category) && it.status != "COMPLETED" }
                     MoreModule.TASK_MANAGEMENT -> tasks.count { !isFireTaskCategory(it.category) && it.status != "COMPLETED" }
-                    MoreModule.BACKUP_SYNC -> pendingSyncCount
-                    MoreModule.USER_MANAGEMENT -> accessUsers.count {
-                        it.verificationStatus == com.example.data.model.UserAccessRecord.STATUS_PENDING
-                    }
+                    MoreModule.SETTINGS -> pendingAccountRequestsCount
                     else -> 0
                 }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
+                            openedFromSettings = false
                             when (module) {
+                                MoreModule.DIGITAL_DIARY -> {
+                                    onModuleOpened(null)
+                                    onOpenDigitalFootprintModule()
+                                }
                                 MoreModule.DAILY_DIARY -> {
                                     onModuleOpened(null)
                                     onOpenDailyDiaryModule()
@@ -736,7 +799,7 @@ fun MoreHubScreen(
                     shape = RoundedCornerShape(14.dp),
                     border = when {
                         isCreatorCard -> BorderStroke(1.3.dp, HeaderRoyalGold)
-                        isAdminUsersCard -> BorderStroke(1.dp, HeaderDeepGreen.copy(alpha = 0.45f))
+                        isSettingsCard -> BorderStroke(1.dp, com.example.ui.sarthi.SarthiForestGreen.copy(alpha = 0.45f))
                         else -> null
                     },
                     colors = CardDefaults.cardColors(
@@ -752,15 +815,22 @@ fun MoreHubScreen(
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (isCreatorCard) HeroPillGoldBg.copy(alpha = 0.22f)
-                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                    when {
+                                        isCreatorCard -> HeroPillGoldBg.copy(alpha = 0.22f)
+                                        isSettingsCard -> com.example.ui.sarthi.SarthiForestGreen.copy(alpha = 0.14f)
+                                        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                    }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 module.icon,
                                 contentDescription = module.title,
-                                tint = if (isCreatorCard) HeroPillGoldBg else MaterialTheme.colorScheme.primary
+                                tint = when {
+                                    isCreatorCard -> HeroPillGoldBg
+                                    isSettingsCard -> com.example.ui.sarthi.SarthiForestGreen
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
                             )
                         }
                         Spacer(Modifier.width(12.dp))

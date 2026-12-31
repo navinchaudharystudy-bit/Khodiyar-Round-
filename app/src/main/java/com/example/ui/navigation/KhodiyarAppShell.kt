@@ -1193,10 +1193,17 @@ private fun AuthenticatedFieldShell(
                                 unreadNotificationsCount = notifications.count { !it.read },
                                 onQuickGpsCamera = { showGpsCameraOverlay = true },
                                 onQuickRegisters = { showRegistersOverlay = true },
+                                onQuickSettings = {
+                                    currentTab = MainTab.MORE
+                                    activeMoreModule = MoreModule.SETTINGS
+                                },
+                                onQuickSmartMeasure = { showSmartMeasureOverlay = true },
                                 onQuickSos = { showSosOverlay = true },
                                 onShowMessage = { viewModel.showMessage(it) },
                                 lionProfiles = lionProfiles,
-                                lionSightings = lionSightings
+                                lionSightings = lionSightings,
+                                fallbackDisplayName = myAccessRecord?.displayName?.takeIf { it.isNotBlank() } ?: userDisplayName,
+                                fallbackAssignedArea = myAccessRecord?.assignedBeat?.takeIf { it.isNotBlank() } ?: session.assignedBeat
                             )
 
                             MainTab.ATTENDANCE -> com.example.ui.staff.KarmyogiAttendanceScreen(
@@ -1639,12 +1646,12 @@ internal fun OfficialForestTopHeader(
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                     ) {
                         Text(
-                            text = "Khodiyar Round",
+                            text = "GUJARAT FOREST DEPARTMENT",
                             fontFamily = HeaderEnglishSansFamily,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp,
-                            lineHeight = 15.sp,
-                            letterSpacing = 1.4.sp,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            letterSpacing = 0.5.sp,
                             color = Color(0xFFFACC15),
                             textAlign = TextAlign.Start,
                             maxLines = 1,
@@ -1653,13 +1660,13 @@ internal fun OfficialForestTopHeader(
                             modifier = Modifier.testTag("top_header_title")
                         )
                         Text(
-                            text = "GUJARAT FOREST DEPARTMENT",
+                            text = "GOVERNMENT OF GUJARAT",
                             fontFamily = HeaderEnglishSansFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 8.5.sp,
                             lineHeight = 11.sp,
-                            letterSpacing = 0.5.sp,
-                            color = Color.White.copy(alpha = 0.90f),
+                            letterSpacing = 0.6.sp,
+                            color = Color.White.copy(alpha = 0.92f),
                             textAlign = TextAlign.Start,
                             maxLines = 1,
                             softWrap = false,
@@ -1680,11 +1687,11 @@ internal fun OfficialForestTopHeader(
                             pendingSyncCount > 0
                         )
                     val syncBg = if (isOfflineOrPending) Color(0xE6D97706) else Color(0xFF0E4B32)
-                    val syncBorder = if (isOfflineOrPending) Color.White.copy(alpha = 0.45f) else Color(0xFF4ADE80).copy(alpha = 0.85f)
+                    val syncBorder = Color.White.copy(alpha = 0.80f)
                     val syncFg = if (isOfflineOrPending) Color.White else HeroPillGoldBg
                     val syncLabel = when {
                         isSyncing -> "સિંક..."
-                        syncState == com.example.data.model.SyncState.OFFLINE && pendingSyncCount > 0 -> "ઓફલાઈન ($pendingSyncCount)"
+                        syncState == com.example.data.model.SyncState.OFFLINE && pendingSyncCount > 0 -> "ઓફલાઈન"
                         syncState == com.example.data.model.SyncState.OFFLINE -> "ઓફલાઈન"
                         pendingSyncCount > 0 -> "સિંક ($pendingSyncCount)"
                         syncState == com.example.data.model.SyncState.SYNC_FAILED -> "બાકી"
@@ -1709,10 +1716,11 @@ internal fun OfficialForestTopHeader(
                         ),
                         border = BorderStroke(1.dp, syncBorder),
                         shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .height(32.dp)
-                            .defaultMinSize(minWidth = 0.dp, minHeight = 32.dp)
+                            .width(78.dp)
+                            .height(34.dp)
+                            .defaultMinSize(minWidth = 78.dp, minHeight = 34.dp)
                             .testTag("header_sync_pill_button")
                     ) {
                         Icon(
@@ -1732,9 +1740,10 @@ internal fun OfficialForestTopHeader(
                             text = syncLabel,
                             fontFamily = GujaratiFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                         )
                     }
@@ -1747,10 +1756,11 @@ internal fun OfficialForestTopHeader(
                         ),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.80f)),
                         shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .height(32.dp)
-                            .defaultMinSize(minWidth = 0.dp, minHeight = 32.dp)
+                            .width(78.dp)
+                            .height(34.dp)
+                            .defaultMinSize(minWidth = 78.dp, minHeight = 34.dp)
                             .testTag("header_compact_sos_button")
                     ) {
                         Icon(
@@ -1763,9 +1773,10 @@ internal fun OfficialForestTopHeader(
                             text = if (activeSosCount > 0) "SOS ($activeSosCount)" else "SOS",
                             fontFamily = HeaderEnglishSansFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
