@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,7 +17,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -174,10 +177,10 @@ fun EagleCallReminderCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "ઇગલ કોલ રિમાઈન્ડર",
+                            text = "ઇગલ કોલ રિમાઈન્ડર (5:30 PM)",
                             fontFamily = NotoSansGujaratiFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.5.sp,
+                            fontSize = 14.sp,
                             color = EagleDeepGreen,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -197,7 +200,7 @@ fun EagleCallReminderCard(
                         }
                     }
                     Text(
-                        text = "દરરોજ 5:30 PM ઇગલ કોલ પહેલાં (${settings.formattedTime12()}) એલર્ટ",
+                        text = "નાઈટ ડ્યુટી & સ્ટાફ ટાઈમ રિપોર્ટ • ${settings.formattedTime12()}",
                         fontFamily = NotoSansGujaratiFontFamily,
                         fontSize = 11.5.sp,
                         color = EagleMutedText
@@ -385,14 +388,125 @@ fun EagleCallReminderCard(
                 }
             }
 
-            // Live Staff Timing Summary Action Button
-            Button(
+            // Controls Row 2: Editable Eagle Call Phone Number + Direct Dial Button
+            var phoneDraft by remember(settings.phoneNumber) { mutableStateOf(settings.phoneNumber) }
+            var isEditingPhone by remember { mutableStateOf(settings.phoneNumber.isBlank()) }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = phoneDraft,
+                        onValueChange = { phoneDraft = it.filter { ch -> ch.isDigit() || ch == '+' || ch == '-' || ch == ' ' }.take(18) },
+                        enabled = isEditingPhone,
+                        label = {
+                            Text(
+                                text = "ઇગલ કોલ નંબર:",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontSize = 11.5.sp
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = "દા.ત. 9876543210",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontSize = 12.sp
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    if (isEditingPhone) {
+                                        val cleaned = phoneDraft.trim()
+                                        applySettings(settings.copy(phoneNumber = cleaned), showToast = false)
+                                        isEditingPhone = false
+                                        onShowMessage(
+                                            if (cleaned.isNotBlank()) "✓ ઇગલ કોલ નંબર સેવ થયો."
+                                            else "ઇગલ કોલ નંબર સાફ કર્યો."
+                                        )
+                                    } else {
+                                        isEditingPhone = true
+                                    }
+                                },
+                                modifier = Modifier.testTag("eagle_call_phone_edit_save_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (isEditingPhone) Icons.Filled.CheckCircle else Icons.Outlined.Edit,
+                                    contentDescription = if (isEditingPhone) "નંબર સેવ કરો" else "નંબર બદલો",
+                                    tint = if (isEditingPhone) EagleLightGreen else EagleDeepGreen,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = EagleDeepGreen,
+                            unfocusedBorderColor = EagleCardBorder,
+                            disabledBorderColor = EagleCardBorder,
+                            disabledTextColor = EagleDeepGreen,
+                            disabledLabelColor = EagleMutedText
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("eagle_call_phone_input")
+                    )
+
+                    Button(
+                        onClick = {
+                            val activeNumber = (if (isEditingPhone) phoneDraft else settings.phoneNumber)
+                                .trim()
+                                .filter { it.isDigit() || it == '+' }
+                            if (activeNumber.isBlank()) {
+                                isEditingPhone = true
+                                onShowMessage("પહેલા ઇગલ કોલ નંબર દાખલ કરીને સેવ કરો.")
+                                return@Button
+                            }
+                            if (isEditingPhone && phoneDraft.trim() != settings.phoneNumber.trim()) {
+                                applySettings(settings.copy(phoneNumber = phoneDraft.trim()), showToast = false)
+                                isEditingPhone = false
+                            }
+                            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$activeNumber"))
+                            runCatching { context.startActivity(dialIntent) }
+                                .onFailure { onShowMessage("ફોન ડાયલર ખોલી શકાયું નથી.") }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EagleLightGreen,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 52.dp)
+                            .testTag("eagle_call_direct_dial_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Call,
+                            contentDescription = "સીધો કોલ કરો",
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "સીધો કોલ કરો",
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Live Staff Timing Summary Action Button (Outlined Forest Heritage)
+            OutlinedButton(
                 onClick = { showSummaryDialog = true },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = EagleDeepGreen,
-                    contentColor = Color.White
-                ),
+                border = BorderStroke(1.2.dp, EagleDeepGreen),
                 shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = EagleDeepGreen),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -406,10 +520,10 @@ fun EagleCallReminderCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "લાઈવ સ્ટાફ ટાઈમિંગ રિપોર્ટ જુઓ (5:30 PM)",
+                    text = "આજનો સ્ટાફ ટાઈમ રિપોર્ટ જુઓ (5:30 PM)",
                     fontFamily = NotoSansGujaratiFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = 12.8.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -564,15 +678,15 @@ fun EagleCallLiveSummaryDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Summary Counts Strip
+                val arrivedCount = remember(rows) { rows.count { it.firstInTime.isNotBlank() || it.statusCode == "IN" || it.statusCode == "P" || it.statusCode == "OD" } }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    SummaryStatPill("હાજર/IN", activeInCount, Color(0xFF1E6B43), Modifier.weight(1f))
-                    SummaryStatPill("પૂર્ણ/OUT", outCount, EagleDeepGreen, Modifier.weight(1f))
+                    SummaryStatPill("આવ્યા", arrivedCount, Color(0xFF1E6B43), Modifier.weight(1f))
+                    SummaryStatPill("ગયા", outCount, EagleDeepGreen, Modifier.weight(1f))
+                    SummaryStatPill("● ફરજ પર", activeInCount, Color(0xFF0F766E), Modifier.weight(1f))
                     SummaryStatPill("રજા/WO", leaveCount, EagleGold, Modifier.weight(1f))
-                    SummaryStatPill("કુલ", rows.size, EagleMutedText, Modifier.weight(1f))
                 }
 
                 // Tonight's Duty from patrol_schedules

@@ -1321,6 +1321,13 @@ class ForestFieldViewModel(
         }
     }
 
+    fun deleteTask(entity: ForestTaskEntity) {
+        viewModelScope.launch {
+            repository.deleteTask(entity.copy(ownerUid = entity.ownerUid.ifBlank { currentUserId }), actorName(), actorRole())
+            showMessage("✓ ટાસ્ક ડિલીટ કરવામાં આવ્યો.")
+        }
+    }
+
     fun saveDocument(entity: ForestDocumentEntity) {
         val isEdit = entity.id.isNotBlank()
         viewModelScope.launch {

@@ -797,7 +797,17 @@ private fun AuthenticatedFieldShell(
 
                 val mainContentBox: @Composable () -> Unit = {
                 val activeEagleAlarm by com.example.service.EagleCallAudioPlayer.activeAlarm.collectAsStateWithLifecycle()
+                val activeNightDutyAlarm by com.example.service.NightDutyAudioPlayer.activeAlarm.collectAsStateWithLifecycle()
                 var showEagleSummaryFromAlarm by remember { mutableStateOf(false) }
+
+                activeNightDutyAlarm?.let { ndAlarm ->
+                    com.example.ui.tasks.ActiveNightDutyAlarmDialog(
+                        alarm = ndAlarm,
+                        onDismiss = {
+                            com.example.service.NightDutyAlarmScheduler.dismissActive(context)
+                        }
+                    )
+                }
 
                 activeEagleAlarm?.let { alarm ->
                     com.example.ui.eaglecall.ActiveEagleCallAlarmDialog(
@@ -1439,6 +1449,8 @@ private fun AuthenticatedFieldShell(
                                 onSaveNakaRecord = { viewModel.saveNakaRecord(it) },
                                 onSaveIncident = { viewModel.saveIncident(it) },
                                 onSaveTask = { viewModel.saveTask(it) },
+                                onDeleteTask = { viewModel.deleteTask(it) },
+                                onOpenGpsCamera = { showGpsCameraOverlay = true },
                                 onSaveDocument = { viewModel.saveDocument(it) },
                                 onDeleteDocument = { viewModel.deleteDocument(it) },
                                 onSaveVaultFolder = { name, parentId -> viewModel.saveVaultFolder(name, parentId) },

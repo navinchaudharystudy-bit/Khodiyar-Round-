@@ -141,6 +141,8 @@ fun MoreHubScreen(
     onSaveNakaRecord: (NakaRecordEntity) -> Unit,
     onSaveIncident: (IncidentEntity) -> Unit,
     onSaveTask: (ForestTaskEntity) -> Unit,
+    onDeleteTask: (ForestTaskEntity) -> Unit = {},
+    onOpenGpsCamera: () -> Unit = {},
     onSaveDocument: (ForestDocumentEntity) -> Unit,
     onDeleteDocument: (ForestDocumentEntity) -> Unit = {},
     onSaveVaultFolder: (String, String?) -> Unit = { _, _ -> },
@@ -300,6 +302,22 @@ fun MoreHubScreen(
             )
             return
         }
+        if (initialModule == MoreModule.TASK_MANAGEMENT) {
+            com.example.ui.tasks.TaskManagementScreen(
+                session = session,
+                tasks = tasks.filterNot { isFireTaskCategory(it.category) },
+                employees = employees,
+                attendance = attendance,
+                accessLevel = accessLevel,
+                currentUserId = currentUserId,
+                onBack = navigateBackFromModule,
+                onSaveTask = onSaveTask,
+                onDeleteTask = onDeleteTask,
+                onOpenGpsCamera = onOpenGpsCamera,
+                onShowMessage = onShowMessage
+            )
+            return
+        }
         CollapsibleScrollHeaderLayout(
             resetKey = initialModule,
             modifier = Modifier.fillMaxSize(),
@@ -317,7 +335,6 @@ fun MoreHubScreen(
                 initialModule == MoreModule.FIELD_REGISTERS ||
                 initialModule == MoreModule.EARTH_VIEW_3D ||
                 initialModule == MoreModule.FIRE_MANAGEMENT ||
-                initialModule == MoreModule.TASK_MANAGEMENT ||
                 initialModule == MoreModule.NOTIFICATIONS ||
                 initialModule == MoreModule.SECURITY_AUDIT ||
                 initialModule == MoreModule.GPS_PATROL ||

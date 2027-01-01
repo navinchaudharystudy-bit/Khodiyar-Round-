@@ -23,6 +23,7 @@ data class EagleCallSettings(
     val reminderTime: String = "17:25", // HH:mm (24h)
     val ringEnabled: Boolean = true,
     val snoozeMinutes: Int = 5,
+    val phoneNumber: String = "",
     val updatedAtMillis: Long = 0L
 ) {
     val hour24: Int
@@ -116,6 +117,7 @@ object EagleCallStore {
                 reminderTime = sanitizeTime(obj.optString("reminderTime", "17:25")),
                 ringEnabled = obj.optBoolean("ringEnabled", true),
                 snoozeMinutes = obj.optInt("snoozeMinutes", 5).coerceIn(1, 60),
+                phoneNumber = obj.optString("phoneNumber", "").trim(),
                 updatedAtMillis = obj.optLong("updatedAtMillis", 0L)
             )
         }.getOrElse {
@@ -135,6 +137,7 @@ object EagleCallStore {
                 reminderTime = sanitizeTime(obj.optString("reminderTime", "17:25")),
                 ringEnabled = obj.optBoolean("ringEnabled", true),
                 snoozeMinutes = obj.optInt("snoozeMinutes", 5).coerceIn(1, 60),
+                phoneNumber = obj.optString("phoneNumber", "").trim(),
                 updatedAtMillis = obj.optLong("updatedAtMillis", 0L)
             )
         }.getOrNull()
@@ -151,6 +154,7 @@ object EagleCallStore {
             .put("reminderTime", sanitizeTime(settings.reminderTime))
             .put("ringEnabled", settings.ringEnabled)
             .put("snoozeMinutes", settings.snoozeMinutes.coerceIn(1, 60))
+            .put("phoneNumber", settings.phoneNumber.trim())
             .put("updatedAtMillis", settings.updatedAtMillis)
             .toString()
         prefs.edit()
@@ -189,6 +193,7 @@ object EagleCallStore {
                 "reminderTime" to settings.reminderTime,
                 "ringEnabled" to settings.ringEnabled,
                 "snoozeMinutes" to settings.snoozeMinutes,
+                "phoneNumber" to settings.phoneNumber.trim(),
                 "ownerUid" to authUid,
                 "createdBy" to authUid,
                 "updatedAtMillis" to settings.updatedAtMillis,
@@ -235,20 +240,10 @@ object EagleCallStore {
                             snoozeMinutes = (doc.getLong("snoozeMinutes") ?: localCurrent.snoozeMinutes.toLong())
                                 .toInt()
                                 .coerceIn(1, 60),
+                            phoneNumber = (doc.getString("phoneNumber") ?: localCurrent.phoneNumber).trim(),
                             updatedAtMillis = remoteMillis
                         )
-                        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                        val json = JSONObject()
-                            .put("enabled", remote.enabled)
-                            .put("reminderTime", remote.reminderTime)
-                            .put("ringEnabled", remote.ringEnabled)
-                            .put("snoozeMinutes", remote.snoozeMinutes)
-                            .put("updatedAtMillis", remote.updatedAtMillis)
-                            .toString()
-                        prefs.edit()
-                            .putString(KEY_ACTIVE_USER, userKey)
-                            .putString("settings_$userKey", json)
-                            .apply()
+                        cacheActiveLocalOnly(context, userKey, remote)
                         onUpdated(remote)
                     }
                 }

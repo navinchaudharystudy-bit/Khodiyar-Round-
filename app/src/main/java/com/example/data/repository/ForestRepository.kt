@@ -1300,6 +1300,18 @@ class ForestRepository(
         notifyLocalMutation()
     }
 
+    suspend fun deleteTask(entity: ForestTaskEntity, actorName: String, actorRole: String) {
+        val uid = entity.ownerUid
+        dao.deleteTask(entity.id, uid)
+        logAudit(uid, "DELETE_TASK", "TASKS", actorName, actorRole, "ટાસ્ક ડિલીટ કર્યો: ${entity.title}")
+        val firestore = db
+        if (uid != UserSessionPreferences.LOCAL_MODE_UID && currentAuthUid() != null && firestore != null) {
+            runCatching { firestore.collection("users").document(uid).collection("tasks").document(entity.id).delete() }
+            runCatching { firestore.collection("tasks").document(entity.id).delete() }
+        }
+        notifyLocalMutation()
+    }
+
     suspend fun saveDocument(entity: ForestDocumentEntity, actorName: String, actorRole: String) {
         val now = System.currentTimeMillis()
         val id = entity.id.ifBlank { newId("doc") }

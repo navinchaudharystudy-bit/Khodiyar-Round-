@@ -355,6 +355,7 @@ service cloud.firestore {
                                  isOptionalBool(incoming(), 'enabled') &&
                                  isOptionalString(incoming(), 'reminderTime', 12) &&
                                  isOptionalBool(incoming(), 'ringEnabled') &&
+                                 isOptionalString(incoming(), 'phoneNumber', 24) &&
                                  hasValidAuditMetadata(incoming());
         allow delete: if isValidId(prefId) && (isOwner(userId) || isSuperAdmin());
       }
@@ -501,6 +502,23 @@ service cloud.firestore {
                                isOptionalString(incoming(), 'startEndLocation', 200) &&
                                isOptionalString(incoming(), 'specialNotes', 1000) &&
                                isOptionalBool(incoming(), 'manuallyEdited') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(docId) && isOwnerOrAdmin();
+    }
+
+    match /night_duty_schedules/{docId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(docId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'entryId', 160) &&
+                               isOptionalString(incoming(), 'staffName', 160) &&
+                               isOptionalString(incoming(), 'designation', 120) &&
+                               isOptionalString(incoming(), 'monthYear', 12) &&
+                               isOptionalString(incoming(), 'dutyTiming', 120) &&
+                               isOptionalString(incoming(), 'roundName', 120) &&
+                               isOptionalString(incoming(), 'notes', 1000) &&
+                               isOptionalString(incoming(), 'source', 40) &&
+                               isOptionalNumber(incoming(), 'updatedAtMillis') &&
+                               (!('dutyDatesIso' in incoming()) || incoming().dutyDatesIso is list) &&
                                hasValidAuditMetadata(incoming());
       allow delete: if isValidId(docId) && isOwnerOrAdmin();
     }

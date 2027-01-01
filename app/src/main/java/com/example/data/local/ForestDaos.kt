@@ -214,6 +214,9 @@ interface ForestDao {
     @Query("UPDATE tasks SET syncStatus = :status WHERE id = :id")
     suspend fun updateTaskSync(id: String, status: String)
 
+    @Query("DELETE FROM tasks WHERE id = :id AND ownerUid = :uid")
+    suspend fun deleteTask(id: String, uid: String)
+
     // --- Documents ---
     @Query("SELECT * FROM documents WHERE ownerUid = :uid ORDER BY isPinned DESC, updatedAtMillis DESC, createdAtMillis DESC")
     fun observeDocuments(uid: String): Flow<List<ForestDocumentEntity>>
