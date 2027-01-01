@@ -106,49 +106,20 @@ fun NightDutyAndEagleScreen(
             .fillMaxSize()
             .background(TaskWarmAlabaster)
     ) {
-        // Minimal clean white sub-page header matching વધુ / ટાસ્ક મેનેજમેન્ટ
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.White)
-                .statusBarsPadding()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("night_duty_eagle_back_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "પાછા જાઓ",
-                        tint = TaskDeepGreen
-                    )
-                }
-                Text(
-                    text = "નાઈટ ડ્યુટી & ઇગલ",
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TaskDeepGreen,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            HorizontalDivider(thickness = 1.dp, color = Color(0xFFE8E5DC))
-        }
+        // Unified Light Forest Green (#3E7A5D) official header
+        OfficialPageHeader(
+            title = "નાઈટ ડ્યુટી & ઇગલ",
+            subtitle = "ખોડિયાર રાઉન્ડ • ગુજરાત વન વિભાગ",
+            onBack = onBack,
+            backTestTag = "night_duty_eagle_back_btn"
+        )
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp)
                 .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Daily 5:30 PM Eagle Call Reminder Card (Editable Phone & Direct Call)

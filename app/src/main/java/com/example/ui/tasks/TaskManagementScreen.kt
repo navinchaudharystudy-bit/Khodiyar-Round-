@@ -74,42 +74,13 @@ fun TaskManagementScreen(
             .fillMaxSize()
             .background(TaskWarmAlabaster)
     ) {
-        // Original minimal white sticky header matching વધુ sub-pages
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.White)
-                .statusBarsPadding()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("task_mgmt_back_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "પાછા જાઓ",
-                        tint = TaskDeepGreen
-                    )
-                }
-                Text(
-                    text = "ટાસ્ક મેનેજમેન્ટ",
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TaskDeepGreen,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            HorizontalDivider(thickness = 1.dp, color = Color(0xFFE8E5DC))
-        }
+        // Unified Light Forest Green (#3E7A5D) official header
+        OfficialPageHeader(
+            title = "ટાસ્ક મેનેજમેન્ટ",
+            subtitle = "ખોડિયાર રાઉન્ડ • ગુજરાત વન વિભાગ",
+            onBack = onBack,
+            backTestTag = "task_mgmt_back_btn"
+        )
 
         // Main Scrollable Body (Single-purpose Task Management)
         LazyColumn(
@@ -117,7 +88,7 @@ fun TaskManagementScreen(
                 .fillMaxSize()
                 .widthIn(max = 680.dp)
                 .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Full-width Primary Button: નવો ટાસ્ક ઉમેરો

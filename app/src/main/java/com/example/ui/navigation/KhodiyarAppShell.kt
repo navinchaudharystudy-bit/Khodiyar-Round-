@@ -733,10 +733,14 @@ private fun AuthenticatedFieldShell(
             ) {
                 // Status bar safe area background strip so clock/battery never collide with scrolled cards
                 if (!showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
+                    val useLightForestStatusBar = currentTab == MainTab.MORE &&
+                        (activeMoreModule == MoreModule.TASK_MANAGEMENT || activeMoreModule == MoreModule.NIGHT_DUTY_EAGLE) &&
+                        !showSosOverlay && !showPbrOverlay && !showLionIdOverlay &&
+                        !showHierarchyOverlay && !showStaffTreeOverlay && !showSmartMeasureOverlay
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(HeaderDeepGreen)
+                            .background(if (useLightForestStatusBar) Color(0xFF3E7A5D) else HeaderDeepGreen)
                             .windowInsetsTopHeight(WindowInsets.statusBars)
                     )
                 }
