@@ -706,6 +706,15 @@ fun KarmyogiAttendanceScreen(
                     }
                 }
 
+                // Daily 5:30 PM Eagle Call Reminder & Live Staff Timing Summary Card
+                com.example.ui.eaglecall.EagleCallReminderCard(
+                    ownerUid = currentUserId,
+                    userDisplayName = profile.fullName.ifBlank { session.displayName },
+                    userRole = session.role,
+                    attendance = attendance,
+                    onShowMessage = onShowMessage
+                )
+
                 // Prominent Multi Punch In / Out Card
                 Surface(
                     shape = RoundedCornerShape(16.dp),

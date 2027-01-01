@@ -349,6 +349,16 @@ service cloud.firestore {
                                isValidUserProfile(incoming(), userId);
       allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
 
+      match /preferences/{prefId} {
+        allow get, list: if isOwner(userId) || isAdminOrForester();
+        allow create, update: if isValidId(prefId) && isOwner(userId) &&
+                                 isOptionalBool(incoming(), 'enabled') &&
+                                 isOptionalString(incoming(), 'reminderTime', 12) &&
+                                 isOptionalBool(incoming(), 'ringEnabled') &&
+                                 hasValidAuditMetadata(incoming());
+        allow delete: if isValidId(prefId) && (isOwner(userId) || isSuperAdmin());
+      }
+
       match /employees/{employeeId} {
         allow get, list: if isOwner(userId) || isAdminOrForester();
         allow create, update: if isValidId(employeeId) && (isOwner(userId) || isAdminOrForester()) && isValidEmployee(incoming());

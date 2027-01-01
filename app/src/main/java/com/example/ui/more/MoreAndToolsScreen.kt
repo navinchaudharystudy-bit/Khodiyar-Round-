@@ -214,6 +214,7 @@ fun MoreHubScreen(
     onUpdateHodoOptions: suspend (List<String>) -> Result<com.example.data.model.DynamicRoleConfig> = { Result.success(roleConfig) }
 ) {
     var showPasswordMgmtDialog by remember { mutableStateOf(false) }
+    var showEagleCallDialog by remember { mutableStateOf(false) }
     var openedFromSettings by remember { mutableStateOf(false) }
     val isSuperAdmin = accessLevel == com.example.data.model.AccessLevel.SUPER_ADMIN
     val canManagePasswords = remember(accessLevel) {
@@ -556,7 +557,10 @@ fun MoreHubScreen(
                     isFireOnly = false,
                     session = session,
                     tasks = tasks.filterNot { isFireTaskCategory(it.category) },
-                    onSaveTask = onSaveTask
+                    onSaveTask = onSaveTask,
+                    currentUserId = currentUserId,
+                    attendance = attendance,
+                    onShowMessage = onShowMessage
                 )
 
                 MoreModule.DOCUMENTS -> com.example.ui.documents.DocumentVaultScreen(
@@ -653,34 +657,49 @@ fun MoreHubScreen(
                     }
                 }
 
-                MoreModule.SETTINGS -> SettingsHubScreen(
-                    session = session,
-                    syncState = syncState,
-                    pendingSyncCount = pendingSyncCount,
-                    pendingAccountRequestsCount = pendingAccountRequestsCount,
-                    isSuperAdmin = isSuperAdmin,
-                    canManagePasswords = canManagePasswords,
-                    onManualSync = onManualSync,
-                    onOpenProfileSettings = {
-                        openedFromSettings = true
-                        onModuleOpened(MoreModule.PROFILE_SETTINGS)
-                    },
-                    onOpenUserManagement = {
-                        openedFromSettings = true
-                        onModuleOpened(MoreModule.USER_MANAGEMENT)
-                    },
-                    onOpenPasswordManagement = {
-                        if (canManagePasswords) showPasswordMgmtDialog = true
-                    },
-                    onOpenBackupSync = {
-                        openedFromSettings = true
-                        onModuleOpened(MoreModule.BACKUP_SYNC)
-                    },
-                    onOpenSecurityAudit = {
-                        openedFromSettings = true
-                        onModuleOpened(MoreModule.SECURITY_AUDIT)
+                MoreModule.SETTINGS -> {
+                    SettingsHubScreen(
+                        session = session,
+                        syncState = syncState,
+                        pendingSyncCount = pendingSyncCount,
+                        pendingAccountRequestsCount = pendingAccountRequestsCount,
+                        isSuperAdmin = isSuperAdmin,
+                        canManagePasswords = canManagePasswords,
+                        onManualSync = onManualSync,
+                        onOpenProfileSettings = {
+                            openedFromSettings = true
+                            onModuleOpened(MoreModule.PROFILE_SETTINGS)
+                        },
+                        onOpenUserManagement = {
+                            openedFromSettings = true
+                            onModuleOpened(MoreModule.USER_MANAGEMENT)
+                        },
+                        onOpenPasswordManagement = {
+                            if (canManagePasswords) showPasswordMgmtDialog = true
+                        },
+                        onOpenBackupSync = {
+                            openedFromSettings = true
+                            onModuleOpened(MoreModule.BACKUP_SYNC)
+                        },
+                        onOpenSecurityAudit = {
+                            openedFromSettings = true
+                            onModuleOpened(MoreModule.SECURITY_AUDIT)
+                        },
+                        onOpenEagleCallSettings = {
+                            showEagleCallDialog = true
+                        }
+                    )
+                    if (showEagleCallDialog) {
+                        com.example.ui.eaglecall.EagleCallSettingsModalDialog(
+                            ownerUid = currentUserId,
+                            userDisplayName = session.displayName,
+                            userRole = session.role,
+                            attendance = attendance,
+                            onShowMessage = onShowMessage,
+                            onDismiss = { showEagleCallDialog = false }
+                        )
                     }
-                )
+                }
 
                 MoreModule.SMART_MEASURE -> {
                     LaunchedEffect(initialModule) {
@@ -912,7 +931,10 @@ private fun FireAndTaskSubScreen(
     isFireOnly: Boolean,
     session: OfficerSession,
     tasks: List<ForestTaskEntity>,
-    onSaveTask: (ForestTaskEntity) -> Unit
+    onSaveTask: (ForestTaskEntity) -> Unit,
+    currentUserId: String = "",
+    attendance: List<AttendanceEntity> = emptyList(),
+    onShowMessage: (String) -> Unit = {}
 ) {
     val availableCategories = remember(isFireOnly) {
         if (isFireOnly) {
@@ -961,6 +983,17 @@ private fun FireAndTaskSubScreen(
                     text = if (isFireOnly) "નવી ફાયર કામગીરી ઉમેરો" else "નવો ટાસ્ક ઉમેરો",
                     fontFamily = GujaratiFontFamily,
                     fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        if (!isFireOnly) {
+            item(key = "eagle_call_task_card") {
+                com.example.ui.eaglecall.EagleCallReminderCard(
+                    ownerUid = currentUserId,
+                    userDisplayName = session.displayName,
+                    userRole = session.role,
+                    attendance = attendance,
+                    onShowMessage = onShowMessage
                 )
             }
         }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Key
@@ -107,7 +108,8 @@ internal fun SettingsHubScreen(
     onOpenUserManagement: () -> Unit,
     onOpenPasswordManagement: () -> Unit,
     onOpenBackupSync: () -> Unit,
-    onOpenSecurityAudit: () -> Unit
+    onOpenSecurityAudit: () -> Unit,
+    onOpenEagleCallSettings: () -> Unit = {}
 ) {
     val isDark = session.darkMode
     val pageBg = if (isDark) SarthiDarkBg else SarthiIvoryBg
@@ -298,6 +300,36 @@ internal fun SettingsHubScreen(
                     chevronColor = mutedColor,
                     testTag = "settings_row_security_audit",
                     onClick = onOpenSecurityAudit
+                )
+            }
+        }
+
+        // Section C: રિમાઈન્ડર અને એલર્ટ
+        item {
+            Spacer(Modifier.height(4.dp))
+            SettingsSectionLabel(
+                title = "રિમાઈન્ડર અને એલર્ટ",
+                accentColor = sectionAccent,
+                textColor = titleColor
+            )
+        }
+        item {
+            SettingsGroupCard(
+                cardBg = cardBg,
+                borderColor = borderColor,
+                isDark = isDark
+            ) {
+                SettingsHubRow(
+                    icon = Icons.Filled.Campaign,
+                    iconBg = SarthiRoyalGold.copy(alpha = if (isDark) 0.24f else 0.16f),
+                    iconTint = sectionAccent,
+                    title = "ઇગલ કોલ રિમાઈન્ડર (5:30 PM)",
+                    subtitle = "દરરોજ 5:25 PM એલાર્મ, સ્નૂઝ અને લાઈવ સ્ટાફ ટાઈમિંગ રિપોર્ટ",
+                    titleColor = titleColor,
+                    subtitleColor = mutedColor,
+                    chevronColor = mutedColor,
+                    testTag = "settings_row_eagle_call",
+                    onClick = onOpenEagleCallSettings
                 )
             }
         }

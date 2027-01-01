@@ -796,6 +796,39 @@ private fun AuthenticatedFieldShell(
                 }
 
                 val mainContentBox: @Composable () -> Unit = {
+                val activeEagleAlarm by com.example.service.EagleCallAudioPlayer.activeAlarm.collectAsStateWithLifecycle()
+                var showEagleSummaryFromAlarm by remember { mutableStateOf(false) }
+
+                activeEagleAlarm?.let { alarm ->
+                    com.example.ui.eaglecall.ActiveEagleCallAlarmDialog(
+                        alarm = alarm,
+                        onSnooze = {
+                            com.example.service.EagleCallAlarmScheduler.scheduleSnooze(
+                                context = context,
+                                snoozeMinutes = alarm.snoozeMinutes,
+                                ringEnabled = true,
+                                timeLabel = alarm.reminderTimeLabel
+                            )
+                            viewModel.showMessage("ઇગલ કોલ રિમાઈન્ડર ${alarm.snoozeMinutes} મિનિટ માટે સ્નૂઝ થયું.")
+                        },
+                        onOpenSummary = {
+                            com.example.service.EagleCallAlarmScheduler.dismissActive(context)
+                            showEagleSummaryFromAlarm = true
+                        },
+                        onDismiss = {
+                            com.example.service.EagleCallAlarmScheduler.dismissActive(context)
+                        }
+                    )
+                }
+
+                if (showEagleSummaryFromAlarm) {
+                    com.example.ui.eaglecall.EagleCallLiveSummaryDialog(
+                        attendance = attendance,
+                        onDismiss = { showEagleSummaryFromAlarm = false },
+                        onShowMessage = { viewModel.showMessage(it) }
+                    )
+                }
+
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (showSosOverlay) {
                         SosEmergencyScreen(
