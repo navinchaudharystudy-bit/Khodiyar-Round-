@@ -96,6 +96,7 @@ fun SarthiAiScreen(
     onShowMessage: (String) -> Unit,
     headerTitle: String = "Navin AI",
     welcomeHeadline: String = "નમસ્તે! હું Navin AI છું",
+    showScenicSilhouettes: Boolean = false,
     legacyNavinSessions: List<com.example.ui.ai.NavinAiChatSessionRecord> = emptyList(),
     onSelectLegacyNavinSession: (com.example.ui.ai.NavinAiChatSessionRecord) -> Unit = {},
     onDeleteLegacyNavinSession: (String) -> Unit = {},
@@ -280,7 +281,7 @@ fun SarthiAiScreen(
         if (palette.isDark) {
             Brush.verticalGradient(listOf(palette.background, palette.background))
         } else {
-            Brush.verticalGradient(listOf(SarthiIvoryBg, SarthiIvoryBg))
+            Brush.verticalGradient(listOf(com.example.ui.ai.NavinCreamCanvas, Color(0xFFEDF2E7)))
         }
     }
 
@@ -294,78 +295,30 @@ fun SarthiAiScreen(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            // ─── 1. Smooth Curved Official White Header + Integrated Mode Switch ─
-            val curvedCorner = 24.dp
-            val curvedShape = RoundedCornerShape(bottomStart = curvedCorner, bottomEnd = curvedCorner)
-            val goldBottomStroke = SarthiRoyalGold.copy(alpha = 0.70f)
-            Surface(
-                color = palette.headerSurface,
-                shape = curvedShape,
-                shadowElevation = 3.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawWithContent {
-                        drawContent()
-                        val strokePx = 1.5.dp.toPx()
-                        val half = strokePx / 2f
-                        val r = curvedCorner.toPx()
-                        val path = Path().apply {
-                            moveTo(half, size.height - r)
-                            arcTo(
-                                rect = Rect(
-                                    left = half,
-                                    top = size.height - 2f * r + half,
-                                    right = 2f * r - half,
-                                    bottom = size.height - half
-                                ),
-                                startAngleDegrees = 180f,
-                                sweepAngleDegrees = -90f,
-                                forceMoveTo = false
-                            )
-                            lineTo(size.width - r, size.height - half)
-                            arcTo(
-                                rect = Rect(
-                                    left = size.width - 2f * r + half,
-                                    top = size.height - 2f * r + half,
-                                    right = size.width - half,
-                                    bottom = size.height - half
-                                ),
-                                startAngleDegrees = 90f,
-                                sweepAngleDegrees = -90f,
-                                forceMoveTo = false
-                            )
-                        }
-                        drawPath(
-                            path = path,
-                            color = goldBottomStroke,
-                            style = Stroke(width = strokePx)
-                        )
-                    }
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SarthiOfficialHeader(
-                        palette = palette,
-                        title = headerTitle,
-                        language = state.settings.language,
-                        showLanguageMenu = showLanguageMenu,
-                        isAudioActive = speakingMessageId != null || state.settings.autoSpeakReplies,
-                        onBack = onBack,
-                        onToggleLanguageMenu = { showLanguageMenu = !showLanguageMenu },
-                        onSelectLanguage = { lang ->
-                            vm.setLanguage(lang)
-                            showLanguageMenu = false
-                        },
-                        onVoiceToggle = { showVoiceSheet = true },
-                        onOpenHistory = { showHistoryDrawer = true },
-                        onToggleTheme = { vm.toggleDarkMode() },
-                        hasBottomSwitch = modeSwitchBar != null
-                    )
+            // ─── 1. Shared Official Deep Forest Header + Scenic Hero Banner ───
+            com.example.ui.ai.NavinAiOfficialForestHeader(
+                onMenuClick = { showHistoryDrawer = true }
+            )
 
-                    // Segmented Mode Switch ("સ્માર્ટ એજન્ટ" | "સામાન્ય ચેટ") integrated inside curved header
-                    if (modeSwitchBar != null) {
-                        modeSwitchBar(palette)
-                    }
-                }
+            com.example.ui.ai.NavinAiScenicHeroBanner(
+                palette = palette,
+                title = headerTitle,
+                language = state.settings.language,
+                showLanguageMenu = showLanguageMenu,
+                isAudioActive = speakingMessageId != null || state.settings.autoSpeakReplies,
+                showScenicSilhouettes = showScenicSilhouettes,
+                onToggleLanguageMenu = { showLanguageMenu = !showLanguageMenu },
+                onSelectLanguage = { lang ->
+                    vm.setLanguage(lang)
+                    showLanguageMenu = false
+                },
+                onVoiceToggle = { showVoiceSheet = true },
+                onOpenHistory = { showHistoryDrawer = true }
+            )
+
+            // Swapped Segmented Mode Switch: LEFT = "સામાન્ય ચેટ" (default active) | RIGHT = "સ્માર્ટ એજન્ટ"
+            if (modeSwitchBar != null) {
+                modeSwitchBar(palette)
             }
 
             if (customBody != null) {
@@ -391,9 +344,9 @@ fun SarthiAiScreen(
                 if (isWelcome) {
                     SarthiWelcomeHome(
                         palette = palette,
-                        welcomeHeadline = welcomeHeadline,
-                        onModuleClick = { card -> vm.openQuickCard(card, fieldSummaryHint) },
-                        onQuickPromptClick = { row -> vm.openQuickPrompt(row, fieldSummaryHint) }
+                        onTopicPromptClick = { prompt ->
+                            vm.sendMessage(prompt, fieldSummaryHint)
+                        }
                     )
                 } else {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -493,14 +446,7 @@ fun SarthiAiScreen(
                 }
             }
 
-            // ─── 3. Docked Single-Line Scrollable Chips + Floating Bottom Composer ─
-            NavinAiDockedPromptChips(
-                isEnabled = !state.isGenerating,
-                onChipClick = { prompt ->
-                    vm.sendMessage(prompt, fieldSummaryHint)
-                }
-            )
-
+            // ─── 3. Clean Floating Bottom Composer Bar ───────────────────────────
             SarthiFloatingComposer(
                 palette = palette,
                 inputText = inputText,
@@ -745,47 +691,139 @@ private fun SarthiOfficialHeader(
     }
 }
 
+private data class GeneralChatTopicRow(
+    val title: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val prompt: String
+)
+
+private val GENERAL_CHAT_TOPICS = listOf(
+    GeneralChatTopicRow(
+        title = "વન અને વન્યજીવ માહિતી",
+        icon = Icons.Outlined.Park,
+        prompt = "ગુજરાતના વનો અને મુખ્ય વન્યજીવો (એશિયાટિક સિંહ, દીપડો, હરણ, મોર) ના રહેઠાણ, સંરક્ષણ અને ફિલ્ડ મોનિટરિંગ વિશે સરળ ગુજરાતીમાં માહિતી આપો."
+    ),
+    GeneralChatTopicRow(
+        title = "વન કાયદા અને નિયમો",
+        icon = Icons.Outlined.Gavel,
+        prompt = "વન્યજીવ સંરક્ષણ અધિનિયમ 1972 (WPA 1972) અને ભારતીય વન અધિનિયમ 1927 (IFA 1927) ની મુખ્ય કલમો અને નિયમો સરળ ગુજરાતીમાં સમજાવો."
+    ),
+    GeneralChatTopicRow(
+        title = "જૈવ વિવિધતા",
+        icon = Icons.Outlined.Eco,
+        prompt = "ગુજરાતના જંગલોની જૈવ વિવિધતા, મહત્વપૂર્ણ વનસ્પતિઓ અને People's Biodiversity Register (PBR) ની માહિતી આપો."
+    ),
+    GeneralChatTopicRow(
+        title = "કાર્યપદ્ધતિ / SOP",
+        icon = Icons.Outlined.Description,
+        prompt = "વન વિભાગની દૈનિક ફિલ્ડ કામગીરી માટે પેટ્રોલિંગ, પંચનામું, રેસ્ક્યૂ અને વોટર પોઈન્ટ તપાસની સત્તાવાર કાર્યપદ્ધતિ (SOP) જણાવો."
+    ),
+    GeneralChatTopicRow(
+        title = "અન્ય સામાન્ય માહિતી",
+        icon = Icons.Outlined.GridView,
+        prompt = "ગુજરાત વન વિભાગની ફિલ્ડ ડ્યુટી, સ્ટાફ વ્યવસ્થાપન અને ઉપયોગી ડિજિટલ ટૂલ્સ વિશે સામાન્ય માર્ગદર્શન આપો."
+    )
+)
+
 @Composable
 private fun SarthiWelcomeHome(
     palette: SarthiPalette,
-    welcomeHeadline: String,
-    @Suppress("UNUSED_PARAMETER") onModuleClick: (SarthiQuickCard) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onQuickPromptClick: (SarthiQuickPromptRow) -> Unit
+    onTopicPromptClick: (String) -> Unit
 ) {
-    Box(
+    val cardBg = if (palette.isDark) palette.cardSurface else Color.White
+    val borderColor = if (palette.isDark) palette.border else com.example.ui.ai.NavinCardBorder
+    val titleColor = if (palette.isDark) palette.textPrimary else com.example.ui.ai.NavinDeepForestText
+    val iconColor = if (palette.isDark) Color(0xFF74C69D) else com.example.ui.ai.NavinDeepForestIcon
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp),
-        contentAlignment = Alignment.Center
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = cardBg,
+            border = BorderStroke(1.dp, borderColor),
+            shadowElevation = if (palette.isDark) 0.dp else 2.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            com.example.ui.ai.NavinAiLogo(
-                size = 58.dp,
-                primaryColor = SarthiForestGreen,
-                contentDescription = "Navin AI"
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = welcomeHeadline,
-                fontFamily = NotoSansGujaratiFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
-                lineHeight = 30.sp,
-                color = if (palette.isDark) palette.textPrimary else SarthiForestGreenSoft,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "તમારો ડિજિટલ સહાયક, તો તમારી શું મદદ કરી શકું?",
-                fontFamily = NotoSansGujaratiFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                color = SarthiRoyalGold,
-                textAlign = TextAlign.Center
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(bottom = 10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(com.example.ui.ai.NavinDeepForestActive),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "i",
+                            fontFamily = HeaderEnglishSansFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = Color.White
+                        )
+                    }
+                    Text(
+                        text = "તમે આ વિષયો વિશે પૂછી શકો છો:",
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                        color = titleColor
+                    )
+                }
+
+                GENERAL_CHAT_TOPICS.forEachIndexed { index, topic ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onTopicPromptClick(topic.prompt) }
+                            .padding(horizontal = 6.dp, vertical = 10.dp)
+                            .testTag("general_chat_topic_$index"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = topic.icon,
+                            contentDescription = topic.title,
+                            tint = iconColor,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            text = topic.title,
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            color = titleColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = titleColor.copy(alpha = 0.72f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    if (index < GENERAL_CHAT_TOPICS.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.8.dp,
+                            color = borderColor
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1224,13 +1262,15 @@ private fun SarthiFloatingComposer(
             }
         }
 
-        // Main Floating Pill Composer Container
+        // Main Floating Pill Composer Container (Matches official screenshots)
         Surface(
             shape = RoundedCornerShape(30.dp),
             color = palette.cardSurface,
-            border = BorderStroke(1.dp, SarthiBorderNeutral),
+            border = BorderStroke(1.dp, if (palette.isDark) palette.border else com.example.ui.ai.NavinComposerBorder),
             shadowElevation = if (palette.isDark) 4.dp else 2.dp,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -1238,7 +1278,7 @@ private fun SarthiFloatingComposer(
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // "+" Attachment popup menu (ફોટો, PDF/ડોક્યુમેન્ટ, GPS લોકેશન)
+                // "+" Attachment popup menu (ફોટો, PDF/ડોક્યુમેન્ટ, GPS લોકેશન, વેબ સર્ચ)
                 Box {
                     IconButton(
                         onClick = onToggleAttachMenu,
@@ -1247,7 +1287,8 @@ private fun SarthiFloatingComposer(
                         Icon(
                             imageVector = Icons.Filled.Add,
                             contentDescription = "ફાઈલ અથવા GPS જોડો",
-                            tint = palette.primaryOnDarkSafe
+                            tint = if (palette.isDark) Color(0xFF74C69D) else com.example.ui.ai.NavinDeepForestHeader,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                     DropdownMenu(
@@ -1256,7 +1297,7 @@ private fun SarthiFloatingComposer(
                         containerColor = palette.cardSurface
                     ) {
                         DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = palette.primaryOnDarkSafe) },
+                            leadingIcon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = com.example.ui.ai.NavinDeepForestIcon) },
                             text = { Text("ફોટો", fontFamily = NotoSansGujaratiFontFamily, fontWeight = FontWeight.Medium, color = palette.textPrimary) },
                             onClick = onPickPhoto
                         )
@@ -1270,6 +1311,21 @@ private fun SarthiFloatingComposer(
                             text = { Text("GPS લોકેશન", fontFamily = NotoSansGujaratiFontFamily, fontWeight = FontWeight.Medium, color = palette.textPrimary) },
                             onClick = onPickGpsLocation
                         )
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Outlined.Language, contentDescription = null, tint = if (webSearchEnabled) com.example.ui.ai.NavinDeepForestActive else palette.textMuted) },
+                            text = {
+                                Text(
+                                    if (webSearchEnabled) "વેબ સર્ચ બંધ કરો" else "વેબ સર્ચ ચાલુ કરો",
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.textPrimary
+                                )
+                            },
+                            onClick = {
+                                onToggleAttachMenu()
+                                onToggleWebSearch()
+                            }
+                        )
                     }
                 }
 
@@ -1278,15 +1334,15 @@ private fun SarthiFloatingComposer(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 42.dp, max = 110.dp)
-                        .padding(horizontal = 2.dp),
+                        .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (inputText.isEmpty()) {
                         Text(
-                            text = "ગુજરાતી, હિન્દી કે અંગ્રેજીમાં પૂછો...",
+                            text = "તમારો પ્રશ્ન અહીં લખો...",
                             fontFamily = NotoSansGujaratiFontFamily,
-                            fontSize = 13.5.sp,
-                            color = palette.textMuted.copy(alpha = 0.78f),
+                            fontSize = 14.sp,
+                            color = palette.textMuted.copy(alpha = 0.85f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1300,7 +1356,7 @@ private fun SarthiFloatingComposer(
                             lineHeight = 20.sp,
                             color = palette.textPrimary
                         ),
-                        cursorBrush = SolidColor(palette.primaryOnDarkSafe),
+                        cursorBrush = SolidColor(com.example.ui.ai.NavinDeepForestActive),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { onSendOrStop() }),
                         maxLines = 4,
@@ -1310,53 +1366,32 @@ private fun SarthiFloatingComposer(
                     )
                 }
 
-                // Web Search Toggle (Globe)
-                IconButton(
-                    onClick = onToggleWebSearch,
-                    modifier = Modifier.testTag("sarthi_web_search_toggle")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(if (webSearchEnabled) SarthiForestGreen else Color.Transparent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Language,
-                            contentDescription = if (webSearchEnabled) "વેબ સર્ચ બંધ કરો" else "વેબ સર્ચ ચાલુ કરો",
-                            tint = if (webSearchEnabled) Color.White else palette.textMuted,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
-
-                // Golden Voice Mic button
+                // Light-green Circular Voice Mic button (#E5EDE2 bg, #0D4325 icon)
                 IconButton(
                     onClick = onMicClick,
                     modifier = Modifier.testTag("sarthi_mic_button")
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(36.dp)
                             .scale(if (isVoiceRecording) micScale else 1f)
                             .clip(CircleShape)
                             .background(
                                 if (isVoiceRecording) Color(0xFFDC2626).copy(alpha = 0.16f)
-                                else SarthiRoyalGold.copy(alpha = 0.16f)
+                                else com.example.ui.ai.NavinMicButtonBg
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isVoiceRecording) Icons.Filled.Mic else Icons.Outlined.Mic,
                             contentDescription = "અવાજથી લખો",
-                            tint = if (isVoiceRecording) Color(0xFFDC2626) else SarthiRoyalGold,
+                            tint = if (isVoiceRecording) Color(0xFFDC2626) else com.example.ui.ai.NavinDeepForestHeader,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                // Circular Light Forest Green Send Button (#3E7A5D, disabled #C6D2CC)
+                // Circular solid Deep Forest Green Send Button (#00441B)
                 IconButton(
                     onClick = onSendOrStop,
                     modifier = Modifier.testTag("sarthi_send_button")
@@ -1366,11 +1401,8 @@ private fun SarthiFloatingComposer(
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(
-                                when {
-                                    isGenerating -> Color(0xFFB91C1C)
-                                    inputText.isNotBlank() || pendingAttachment != null -> SarthiForestGreen
-                                    else -> SarthiSendDisabled
-                                }
+                                if (isGenerating) Color(0xFFB91C1C)
+                                else com.example.ui.ai.NavinDeepForestActive
                             ),
                         contentAlignment = Alignment.Center
                     ) {

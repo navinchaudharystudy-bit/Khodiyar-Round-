@@ -637,11 +637,11 @@ private fun AuthenticatedFieldShell(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HorizontalDivider(
                             thickness = 1.dp,
-                            color = Color(0xFFB58D31).copy(alpha = 0.28f)
+                            color = Color(0xFFE6EAE2)
                         )
                         NavigationBar(
                             containerColor = Color.White,
-                            tonalElevation = 1.dp,
+                            tonalElevation = 0.dp,
                             windowInsets = NavigationBarDefaults.windowInsets
                         ) {
                             persistentBottomTabs.forEach { tab ->
@@ -657,10 +657,21 @@ private fun AuthenticatedFieldShell(
                                     onClick = { switchToMainTab(tab) },
                                     icon = {
                                         if (isCenterAi) {
-                                            NavinAiLogo(
-                                                size = 28.dp,
-                                                contentDescription = tabLabel
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(
+                                                        if (selected) Color(0xFFE8F0E5) else Color.Transparent
+                                                    )
+                                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                NavinAiLogo(
+                                                    size = 24.dp,
+                                                    primaryColor = Color(0xFF00441B),
+                                                    contentDescription = tabLabel
+                                                )
+                                            }
                                         } else {
                                             Column(
                                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -685,8 +696,8 @@ private fun AuthenticatedFieldShell(
                                         Text(
                                             text = tabLabel,
                                             fontFamily = NotoSansGujaratiFontFamily,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = if (isCenterAi || selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected || isCenterAi) FontWeight.SemiBold else FontWeight.Medium,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis
@@ -695,16 +706,16 @@ private fun AuthenticatedFieldShell(
                                     colors = if (isCenterAi) {
                                         NavigationBarItemDefaults.colors(
                                             indicatorColor = Color.Transparent,
-                                            selectedTextColor = Color(0xFF3E7A5D),
-                                            unselectedTextColor = Color(0xFF3E7A5D).copy(alpha = 0.85f)
+                                            selectedTextColor = Color(0xFF00441B),
+                                            unselectedTextColor = Color(0xFF00441B).copy(alpha = 0.85f)
                                         )
                                     } else {
                                         NavigationBarItemDefaults.colors(
-                                            selectedIconColor = Color(0xFF3E7A5D),
-                                            selectedTextColor = Color(0xFF3E7A5D),
-                                            indicatorColor = Color(0xFF3E7A5D).copy(alpha = 0.12f),
-                                            unselectedIconColor = OfficialCharcoalGreen.copy(alpha = 0.65f),
-                                            unselectedTextColor = OfficialCharcoalGreen.copy(alpha = 0.72f)
+                                            selectedIconColor = Color(0xFF00441B),
+                                            selectedTextColor = Color(0xFF00441B),
+                                            indicatorColor = Color(0xFFE8F0E5),
+                                            unselectedIconColor = OfficialCharcoalGreen.copy(alpha = 0.72f),
+                                            unselectedTextColor = OfficialCharcoalGreen.copy(alpha = 0.78f)
                                         )
                                     },
                                     modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")

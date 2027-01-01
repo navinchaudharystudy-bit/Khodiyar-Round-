@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -31,7 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -636,14 +637,15 @@ fun NavinAiChatScreen(
         }
         }
 
-        // 4. Messages Area OR Centered Clean Welcome Screen
+        // 4. Messages Area OR Welcome Greeting Card + 2x2 Quick Action Grid
         if (messages.isEmpty() && !isSending) {
-            Box(
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 NavinAiCenteredWelcome(
                     officerName = officerDisplayName,
@@ -748,22 +750,13 @@ fun NavinAiChatScreen(
             }
         }
 
-        // 5. Docked Single-Line Quick Prompt Chips + Rounded Pill Bottom Input Bar
-        com.example.ui.sarthi.NavinAiDockedPromptChips(
-            isEnabled = !isSending,
-            onChipClick = { prompt ->
-                if (!isSending) {
-                    onSendMessage(prompt, "", null, null, "")
-                }
-            }
-        )
-
+        // 5. Clean Floating Pill Composer Bar (matches official screenshot)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(canvasBg)
                 .then(if (showEmbeddedHeader) Modifier.imePadding() else Modifier)
-                .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (attachedPhotoPath.isNotBlank() || !attachedPdfBase64.isNullOrBlank()) {
@@ -832,7 +825,7 @@ fun NavinAiChatScreen(
             Surface(
                 shape = RoundedCornerShape(30.dp),
                 color = Color.White,
-                border = BorderStroke(1.dp, NavinAiChipBorderColor),
+                border = BorderStroke(1.dp, NavinComposerBorder),
                 shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -852,8 +845,8 @@ fun NavinAiChatScreen(
                             Icon(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = "ફોટો / PDF / વિડિઓ / ડોક્યુમેન્ટ જોડો",
-                                tint = HeaderDeepGreen,
-                                modifier = Modifier.size(22.dp)
+                                tint = NavinDeepForestHeader,
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                         DropdownMenu(
@@ -862,7 +855,7 @@ fun NavinAiChatScreen(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("કેમેરાથી ફોટો પાડો", fontFamily = GujaratiFontFamily) },
-                                leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null, tint = HeaderDeepGreen) },
+                                leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null, tint = NavinDeepForestIcon) },
                                 onClick = {
                                     showAttachMenu = false
                                     runCatching {
@@ -876,7 +869,7 @@ fun NavinAiChatScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("ગેલેરીમાંથી ફોટો પસંદ કરો", fontFamily = GujaratiFontFamily) },
-                                leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = HeaderDeepGreen) },
+                                leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = NavinDeepForestIcon) },
                                 onClick = {
                                     showAttachMenu = false
                                     galleryLauncher.launch(
@@ -886,7 +879,7 @@ fun NavinAiChatScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("PDF / ડોક્યુમેન્ટ જોડો", fontFamily = GujaratiFontFamily) },
-                                leadingIcon = { Icon(Icons.Filled.PictureAsPdf, contentDescription = null, tint = HeaderDeepGreen) },
+                                leadingIcon = { Icon(Icons.Filled.PictureAsPdf, contentDescription = null, tint = NavinDeepForestIcon) },
                                 onClick = {
                                     showAttachMenu = false
                                     pdfLauncher.launch(arrayOf("application/pdf", "text/plain"))
@@ -894,7 +887,7 @@ fun NavinAiChatScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("વિડિઓ પસંદ કરો", fontFamily = GujaratiFontFamily) },
-                                leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, tint = HeaderDeepGreen) },
+                                leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, tint = NavinDeepForestIcon) },
                                 onClick = {
                                     showAttachMenu = false
                                     videoPickerLauncher.launch(
@@ -902,6 +895,16 @@ fun NavinAiChatScreen(
                                     )
                                 }
                             )
+                            if (onGlobeClick != null) {
+                                DropdownMenuItem(
+                                    text = { Text("વેબ સર્ચ (સામાન્ય ચેટ)", fontFamily = GujaratiFontFamily) },
+                                    leadingIcon = { Icon(Icons.Filled.Language, contentDescription = null, tint = NavinDeepForestIcon) },
+                                    onClick = {
+                                        showAttachMenu = false
+                                        onGlobeClick()
+                                    }
+                                )
+                            }
                         }
                     }
 
@@ -909,15 +912,15 @@ fun NavinAiChatScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(vertical = 10.dp, horizontal = 2.dp),
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         if (inputText.isEmpty()) {
                             Text(
                                 text = "ગુજરાતી, હિન્દી કે અંગ્રેજીમાં પૂછો...",
                                 fontFamily = NotoSansGujaratiFontFamily,
-                                fontSize = 13.5.sp,
-                                color = Color(0xFF94A3B8),
+                                fontSize = 14.sp,
+                                color = Color(0xFF7B877F),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -928,10 +931,10 @@ fun NavinAiChatScreen(
                             textStyle = TextStyle(
                                 fontFamily = NotoSansGujaratiFontFamily,
                                 fontSize = 14.sp,
-                                color = HeaderDeepGreen,
+                                color = NavinDeepForestText,
                                 lineHeight = 20.sp
                             ),
-                            cursorBrush = SolidColor(HeaderDeepGreen),
+                            cursorBrush = SolidColor(NavinDeepForestActive),
                             maxLines = 4,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { submitCurrentMessage() }),
@@ -941,23 +944,7 @@ fun NavinAiChatScreen(
                         )
                     }
 
-                    // Globe Web Search Icon
-                    if (onGlobeClick != null) {
-                        IconButton(
-                            onClick = onGlobeClick,
-                            enabled = !isSending,
-                            modifier = Modifier.testTag("navin_ai_globe_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Language,
-                                contentDescription = "વેબ સર્ચ",
-                                tint = Color(0xFF64748B),
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    }
-
-                    // Golden Voice Mic Button
+                    // Circular light-green Voice Mic Button (#E5EDE2 bg, #0D4325 icon)
                     IconButton(
                         onClick = { launchGujaratiVoice() },
                         enabled = !isSending,
@@ -965,39 +952,41 @@ fun NavinAiChatScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFC8A03B).copy(alpha = 0.18f)),
+                                .background(NavinMicButtonBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Mic,
+                                imageVector = Icons.Outlined.Mic,
                                 contentDescription = "ગુજરાતીમાં બોલીને પૂછો",
-                                tint = Color(0xFFB0892B),
+                                tint = NavinDeepForestHeader,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                     }
 
-                    // Round Light Forest Green Send Button (#3E7A5D, disabled #C6D2CC)
+                    // Circular solid Deep Forest Green Send Button (#00441B)
                     val canSend = !isSending && (inputText.isNotBlank() || attachedBitmap != null || !attachedPdfBase64.isNullOrBlank())
-                    FilledIconButton(
-                        onClick = { submitCurrentMessage() },
-                        enabled = canSend,
-                        shape = CircleShape,
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = NavinAiStarForestGreen,
-                            contentColor = Color.White,
-                            disabledContainerColor = NavinAiSendDisabledColor,
-                            disabledContentColor = Color.White
-                        ),
+                    IconButton(
+                        onClick = { if (canSend) submitCurrentMessage() },
+                        enabled = !isSending,
                         modifier = Modifier.testTag("navin_ai_send_btn")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "મોકલો",
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(NavinDeepForestActive),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "મોકલો",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1178,35 +1167,30 @@ private fun ModeTogglePill(
 
 private data class SmartAgentCardSpec(
     val title: String,
-    val subtitle: String,
-    val accentColor: Color,
+    val icon: ImageVector,
     val prompt: String
 )
 
 private val SMART_AGENT_CARDS = listOf(
     SmartAgentCardSpec(
-        title = "વન કાયદા નિષ્ણાત",
-        subtitle = "WPA 1972 • IFA 1927 • POR",
-        accentColor = NavinAiStarForestGreen,
-        prompt = "તમે ગુજરાત વન કાયદા નિષ્ણાત છો. WPA 1972, IFA 1927 અને POR પ્રક્રિયા અંગે મારે સચોટ કાયદાકીય માર્ગદર્શન જોઈએ છે."
+        title = "પંચનામું / POR ફોર્મ",
+        icon = Icons.Outlined.AssignmentTurnedIn,
+        prompt = "ગુજરાત વન વિભાગના સત્તાવાર ફોર્મેટમાં પંચનામું / POR (Primary Offence Report) ફોર્મ અને ડ્રાફ્ટ તૈયાર કરી આપો."
     ),
     SmartAgentCardSpec(
-        title = "સત્તાવાર રિપોર્ટ લેખક",
-        subtitle = "પંચનામું • પત્ર • દૈનિક નોંધ",
-        accentColor = NavinAiStarRoyalGold,
-        prompt = "તમે સત્તાવાર વન વિભાગ રિપોર્ટ લેખક છો. આજની કામગીરી માટે સત્તાવાર રિપોર્ટનો ફોર્મેટ તૈયાર કરી આપો."
+        title = "નકશો / GPS લોકેશન",
+        icon = Icons.Outlined.PinDrop,
+        prompt = "બીટ પેટ્રોલિંગ, નકશો અને GPS કોઓર્ડિનેટ્સ નોંધવા તથા શેર કરવા માટે સત્તાવાર માર્ગદર્શન આપો."
     ),
     SmartAgentCardSpec(
-        title = "GIS & ફિલ્ડ સહાયક",
-        subtitle = "નકશો • GPS • બીટ પેટ્રોલિંગ",
-        accentColor = NavinAiStarRoyalGold,
-        prompt = "તમે GIS અને ફિલ્ડ સહાયક છો. બીટ પેટ્રોલિંગ, GPS કોઓર્ડિનેટ્સ અને બાઉન્ડ્રી ચકાસણી માટે મદદ કરો."
+        title = "દૈનિક પેટ્રોલિંગ રિપોર્ટ",
+        icon = Icons.Outlined.Assessment,
+        prompt = "આજની બીટ ફરજ માટે સત્તાવાર દૈનિક પેટ્રોલિંગ રિપોર્ટ તૈયાર કરી આપો."
     ),
     SmartAgentCardSpec(
-        title = "વન્યજીવ & જૈવવિવિધતા",
-        subtitle = "પ્રજાતિ • રેસ્ક્યૂ • સંરક્ષણ",
-        accentColor = NavinAiStarForestGreen,
-        prompt = "તમે વન્યજીવ અને જૈવવિવિધતા નિષ્ણાત છો. વન્યજીવ રેસ્ક્યૂ પ્રોટોકોલ અને પ્રજાતિ ઓળખમાં માર્ગદર્શન આપો."
+        title = "WPA 1972 માહિતી",
+        icon = Icons.Outlined.MenuBook,
+        prompt = "વન્યજીવ સંરક્ષણ અધિનિયમ 1972 (WPA 1972) ની મુખ્ય કલમો, ગુનાઓ અને સજાની જોગવાઈઓ સરળ ગુજરાતીમાં સમજાવો."
     )
 )
 
@@ -1217,61 +1201,66 @@ private fun NavinAiCenteredWelcome(
     onAgentPromptClick: (String) -> Unit = {}
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = 380.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        NavinAiLogo(
-            size = 58.dp,
-            primaryColor = NavinAiStarForestGreen,
-            contentDescription = "Navin AI"
-        )
-
-        Spacer(Modifier.height(2.dp))
-
-        Text(
-            text = "નમસ્તે! હું Navin AI છું",
-            fontFamily = NotoSansGujaratiFontFamily,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = NavinAiHeadingGreen,
-            textAlign = TextAlign.Center,
-            lineHeight = 30.sp
-        )
-
-        Text(
-            text = "તમારો ડિજિટલ સહાયક, તો તમારી શું મદદ કરી શકું?",
-            fontFamily = NotoSansGujaratiFontFamily,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = NavinAiStarRoyalGold,
-            textAlign = TextAlign.Center,
-            lineHeight = 19.sp
-        )
-
-        Spacer(Modifier.height(6.dp))
-
-        // Compact 2×2 Smart Agent Grid with alternating #3E7A5D & #B58D31 left accent borders (3.5.dp)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        // White Welcome Greeting Card (matches Screenshot 1)
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, NavinCardBorder),
+            shadowElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                SmartAgentGridCard(SMART_AGENT_CARDS[0], isEnabled, onAgentPromptClick, Modifier.weight(1f))
-                SmartAgentGridCard(SMART_AGENT_CARDS[1], isEnabled, onAgentPromptClick, Modifier.weight(1f))
+                NavinAiLogo(
+                    size = 44.dp,
+                    primaryColor = NavinDeepForestHeader,
+                    contentDescription = "Navin AI"
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "નમસ્તે! હું Navin AI છું",
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NavinDeepForestText,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 28.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "તમારો ડિજિટલ સહાયક,\nતમારી શું મદદ કરી શકું?",
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = NavinSubtextDark,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 20.sp
+                )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SmartAgentGridCard(SMART_AGENT_CARDS[2], isEnabled, onAgentPromptClick, Modifier.weight(1f))
-                SmartAgentGridCard(SMART_AGENT_CARDS[3], isEnabled, onAgentPromptClick, Modifier.weight(1f))
-            }
+        }
+
+        // 2×2 Quick Action Cards Grid (matches Screenshot 1)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SmartAgentGridCard(SMART_AGENT_CARDS[0], isEnabled, onAgentPromptClick, Modifier.weight(1f))
+            SmartAgentGridCard(SMART_AGENT_CARDS[1], isEnabled, onAgentPromptClick, Modifier.weight(1f))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SmartAgentGridCard(SMART_AGENT_CARDS[2], isEnabled, onAgentPromptClick, Modifier.weight(1f))
+            SmartAgentGridCard(SMART_AGENT_CARDS[3], isEnabled, onAgentPromptClick, Modifier.weight(1f))
         }
     }
 }
@@ -1284,49 +1273,41 @@ private fun SmartAgentGridCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = Color.White,
-        border = BorderStroke(1.dp, NavinAiChipBorderColor),
-        shadowElevation = 1.dp,
+        border = BorderStroke(1.dp, NavinCardBorder),
+        shadowElevation = 2.dp,
         modifier = modifier
-            .heightIn(min = 76.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(112.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = isEnabled) { onClick(spec.prompt) }
             .testTag("smart_agent_card_${spec.title.hashCode()}")
     ) {
-        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-            Box(
-                modifier = Modifier
-                    .width(3.5.dp)
-                    .fillMaxHeight()
-                    .background(spec.accentColor)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = spec.icon,
+                contentDescription = spec.title,
+                tint = NavinDeepForestIcon,
+                modifier = Modifier.size(32.dp)
             )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 11.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text(
-                    text = spec.title,
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.8.sp,
-                    lineHeight = 17.sp,
-                    color = NavinAiHeadingGreen,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = spec.subtitle,
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 10.5.sp,
-                    color = NavinAiStarRoyalGold,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = spec.title,
+                fontFamily = NotoSansGujaratiFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.5.sp,
+                lineHeight = 18.sp,
+                color = NavinDeepForestText,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
