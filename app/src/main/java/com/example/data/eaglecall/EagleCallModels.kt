@@ -140,6 +140,25 @@ object EagleCallStore {
         }.getOrNull()
     }
 
+    fun cacheActiveLocalOnly(
+        context: Context,
+        userKey: String,
+        settings: EagleCallSettings
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val json = JSONObject()
+            .put("enabled", settings.enabled)
+            .put("reminderTime", sanitizeTime(settings.reminderTime))
+            .put("ringEnabled", settings.ringEnabled)
+            .put("snoozeMinutes", settings.snoozeMinutes.coerceIn(1, 60))
+            .put("updatedAtMillis", settings.updatedAtMillis)
+            .toString()
+        prefs.edit()
+            .putString(KEY_ACTIVE_USER, userKey)
+            .putString("settings_$userKey", json)
+            .apply()
+    }
+
     fun saveLocalAndSync(
         context: Context,
         ownerUid: String,
@@ -151,20 +170,7 @@ object EagleCallStore {
             snoozeMinutes = settings.snoozeMinutes.coerceIn(1, 60),
             updatedAtMillis = System.currentTimeMillis()
         )
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val json = JSONObject()
-            .put("enabled", clean.enabled)
-            .put("reminderTime", clean.reminderTime)
-            .put("ringEnabled", clean.ringEnabled)
-            .put("snoozeMinutes", clean.snoozeMinutes)
-            .put("updatedAtMillis", clean.updatedAtMillis)
-            .toString()
-
-        prefs.edit()
-            .putString(KEY_ACTIVE_USER, userKey)
-            .putString("settings_$userKey", json)
-            .apply()
-
+        cacheActiveLocalOnly(context, userKey, clean)
         syncToFirestoreAsync(context, ownerUid, clean)
     }
 

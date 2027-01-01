@@ -83,6 +83,10 @@ fun EagleCallReminderCard(
     val isPreviewPlaying by EagleCallAudioPlayer.isPreviewPlaying.collectAsStateWithLifecycle()
 
     LaunchedEffect(ownerUid, userKey) {
+        EagleCallStore.cacheActiveLocalOnly(context, userKey, settings)
+        if (settings.enabled) {
+            EagleCallAlarmScheduler.rescheduleDaily(context, settings)
+        }
         EagleCallStore.fetchFromFirestoreIfNewer(
             context = context,
             ownerUid = ownerUid,
