@@ -31,12 +31,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.patrol.*
+import com.example.data.remote.GeminiPatrolScheduleParser
 import com.example.service.PatrolAlarmAudioPlayer
 import com.example.service.PatrolAlarmScheduler
 import com.example.ui.theme.NotoSansGujaratiFontFamily
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private enum class PatrolScheduleTab {
@@ -46,14 +45,15 @@ private enum class PatrolScheduleTab {
 
 /**
  * Monthly Patrol Schedule & Ringing Alarm Reminder screen for Khodiyar Round.
- * - Offline-first persistence via PatrolScheduleStore (SharedPreferences JSON).
- * - Zero-permission SAF picker for Range PDF / Excel / CSV files.
- * - Native AlarmManager scheduling at 09:00 AM & 08:00 PM with looping ringtone until dismissed.
- * - Does not modify `khodiyarroundfieldapp` Firestore collections or existing app modules.
+ * - Offline-first persistence via PatrolScheduleStore (SharedPreferences JSON) + Firestore `patrol_schedules` mirror.
+ * - Multi-PDF & Single-PDF SAF picker (`OpenMultipleDocuments`) with Gemini AI + offline fallback.
+ * - Smart Deduplication & Merge Engine respecting `manuallyEdited` entries (with explicit Re-sync option).
+ * - Full Edit, Delete, Manual Entry, Delete Month confirmation, and native 09:00 AM / 08:00 PM alarms.
  */
 @Composable
 fun PatrolScheduleScreen(
     profileBeatOrRound: String = DEFAULT_PATROL_ROUND,
+    userName: String = "",
     onBack: () -> Unit,
     onOpenGpsTracking: () -> Unit = {},
     onShowMessage: (String) -> Unit
@@ -68,16 +68,37 @@ fun PatrolScheduleScreen(
     var isParsingFile by remember { mutableStateOf(false) }
     var showRoundMenu by remember { mutableStateOf(false) }
     var showAddDateDialog by remember { mutableStateOf(false) }
+    var editingEntry by remember { mutableStateOf<PatrolScheduleEntry?>(null) }
+    var showDeleteMonthDialog by remember { mutableStateOf(false) }
+    var lastParsedIncoming by remember { mutableStateOf<List<PatrolScheduleEntry>>(emptyList()) }
 
     val isPreviewPlaying by PatrolAlarmAudioPlayer.isPreviewPlaying.collectAsStateWithLifecycle()
     val activeAlarm by PatrolAlarmAudioPlayer.activeAlarm.collectAsStateWithLifecycle()
 
     DisposableEffect(Unit) {
         onDispose {
-            // Stop only short preview audio when leaving the screen; never kill a live alarm unintentionally.
             if (PatrolAlarmAudioPlayer.isPreviewPlaying.value) {
                 PatrolAlarmAudioPlayer.stop()
             }
+        }
+    }
+
+    fun persistAndSync(
+        updated: PatrolScheduleState,
+        entriesToMirror: List<PatrolScheduleEntry> = emptyList(),
+        rescheduleAlarmsIfActive: Boolean = false
+    ) {
+        scheduleState = updated
+        PatrolScheduleStore.save(context, updated)
+        if (rescheduleAlarmsIfActive && updated.settings.alarmsActive) {
+            PatrolAlarmScheduler.rescheduleAll(context, updated)
+        }
+        if (entriesToMirror.isNotEmpty()) {
+            PatrolScheduleStore.syncEntriesToFirestoreAsync(
+                context = context,
+                entries = entriesToMirror,
+                uploadedFiles = updated.uploadedFiles
+            )
         }
     }
 
@@ -87,6 +108,11 @@ fun PatrolScheduleScreen(
         )
         scheduleState = updated
         PatrolScheduleStore.save(context, updated)
+        PatrolScheduleStore.syncEntriesToFirestoreAsync(
+            context = context,
+            entries = updated.entries,
+            uploadedFiles = updated.uploadedFiles
+        )
         val count = PatrolAlarmScheduler.rescheduleAll(context, updated)
         val countGu = PatrolDateFormatterGu.toGujaratiDigits(count)
         if (count > 0) {
@@ -105,36 +131,92 @@ fun PatrolScheduleScreen(
         }
     }
 
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun applyIncomingMerge(
+        incoming: List<PatrolScheduleEntry>,
+        detectedMonthYear: String,
+        fileNames: List<String>,
+        totalSizeLabel: String,
+        statusMessage: String,
+        forceOverwriteManual: Boolean
+    ) {
+        // When importing a real PDF over initial DEFAULT demo rows of another month, drop ONLY untouched DEFAULT rows
+        // so future months start cleanly while keeping any real/manual/previously uploaded entries.
+        val baseExisting = if (incoming.isNotEmpty()) {
+            scheduleState.entries.filterNot { it.source == "DEFAULT" && !it.manuallyEdited }
+        } else {
+            scheduleState.entries
+        }
+
+        val mergeResult = PatrolScheduleMergeEngine.mergeEntries(
+            existing = baseExisting,
+            incoming = incoming,
+            forceOverwriteManual = forceOverwriteManual
+        )
+
+        val resolvedMonthYear = detectedMonthYear.ifBlank {
+            mergeResult.mergedEntries.firstOrNull()?.let {
+                PatrolDateFormatterGu.monthYearFromIso(it.dateIso)
+            }.orEmpty().ifBlank { scheduleState.monthYear }
+        }
+        val resolvedMonthLabel = if (resolvedMonthYear.isNotBlank()) {
+            PatrolDateFormatterGu.formatMonthLabelFromMonthYear(resolvedMonthYear)
+        } else {
+            scheduleState.monthLabel
+        }
+        val allFiles = (scheduleState.uploadedFiles + fileNames).distinct()
+
+        val updated = scheduleState.copy(
+            monthYear = resolvedMonthYear,
+            monthLabel = resolvedMonthLabel,
+            uploadedFileName = fileNames.firstOrNull().orEmpty().ifBlank { scheduleState.uploadedFileName },
+            uploadedFileSizeLabel = totalSizeLabel.ifBlank { scheduleState.uploadedFileSizeLabel },
+            uploadedFiles = if (fileNames.isNotEmpty()) allFiles else scheduleState.uploadedFiles,
+            uploadSuccess = true,
+            entries = mergeResult.mergedEntries,
+            hasSkippedManualEdits = mergeResult.skippedManualCount > 0 && !forceOverwriteManual
+        )
+
+        persistAndSync(
+            updated = updated,
+            entriesToMirror = mergeResult.mergedEntries,
+            rescheduleAlarmsIfActive = true
+        )
+
+        val summary = buildString {
+            append(statusMessage)
+            if (mergeResult.addedCount > 0 || mergeResult.mergedCount > 0) {
+                append(" (નવી: ${PatrolDateFormatterGu.toGujaratiDigits(mergeResult.addedCount)}, મર્જ: ${PatrolDateFormatterGu.toGujaratiDigits(mergeResult.mergedCount)})")
+            }
+            if (mergeResult.skippedManualCount > 0 && !forceOverwriteManual) {
+                append(" • ${PatrolDateFormatterGu.toGujaratiDigits(mergeResult.skippedManualCount)} એડિટેડ તારીખ સુરક્ષિત.")
+            }
+        }
+        onShowMessage(summary)
+    }
+
+    val multiFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         isParsingFile = true
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                PatrolScheduleFileParser.parseUri(context, uri, scheduleState.selectedRound)
-            }
+            val result = GeminiPatrolScheduleParser.parseMultipleUris(
+                context = context,
+                uris = uris,
+                targetRound = scheduleState.selectedRound,
+                fallbackUserName = userName
+            )
             isParsingFile = false
             result.onSuccess { parsed ->
-                val newEntries = if (parsed.extractedEntries.isNotEmpty()) {
-                    parsed.extractedEntries
-                } else {
-                    scheduleState.entries
-                }
-                val newMonthLabel = parsed.extractedEntries.firstOrNull()?.let {
-                    PatrolDateFormatterGu.formatMonthLabel(it.dateIso)
-                } ?: scheduleState.monthLabel
-
-                val updated = scheduleState.copy(
-                    monthLabel = newMonthLabel,
-                    uploadedFileName = parsed.fileName,
-                    uploadedFileSizeLabel = parsed.fileSizeLabel,
-                    uploadSuccess = true,
-                    entries = newEntries.sortedBy { it.dateIso }
+                lastParsedIncoming = parsed.extractedEntries
+                applyIncomingMerge(
+                    incoming = parsed.extractedEntries,
+                    detectedMonthYear = parsed.detectedMonthYear,
+                    fileNames = parsed.fileNames,
+                    totalSizeLabel = parsed.totalSizeLabel,
+                    statusMessage = parsed.statusMessage,
+                    forceOverwriteManual = false
                 )
-                scheduleState = updated
-                PatrolScheduleStore.save(context, updated)
-                onShowMessage(parsed.noteMessage)
             }.onFailure { err ->
                 onShowMessage("ફાઈલ વાંચવામાં ભૂલ: ${err.localizedMessage ?: "અમાન્ય ફાઈલ"}")
             }
@@ -200,13 +282,12 @@ fun PatrolScheduleScreen(
                         val pdfActive = activeTab == PatrolScheduleTab.PDF_UPLOAD
                         val manualActive = activeTab == PatrolScheduleTab.MANUAL_DATE
 
-                        // Tab 1: PDF અપલોડ કરો
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = if (pdfActive) PatrolDeepGreen else Color.Transparent,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable { activeTab = PatrolScheduleTab.PDF_UPLOAD }
                                 .testTag("patrol_tab_pdf")
@@ -235,13 +316,12 @@ fun PatrolScheduleScreen(
                             }
                         }
 
-                        // Tab 2: તારીખ સેટ કરો (મેન્યુઅલ)
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = if (manualActive) PatrolDeepGreen else Color.Transparent,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable { activeTab = PatrolScheduleTab.MANUAL_DATE }
                                 .testTag("patrol_tab_manual")
@@ -281,7 +361,7 @@ fun PatrolScheduleScreen(
                         isParsingFile = isParsingFile,
                         showRoundMenu = showRoundMenu,
                         onPickFileClick = {
-                            filePickerLauncher.launch(
+                            multiFilePickerLauncher.launch(
                                 arrayOf(
                                     "application/pdf",
                                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -298,9 +378,22 @@ fun PatrolScheduleScreen(
                                 selectedRound = newRound,
                                 entries = updatedEntries
                             )
-                            scheduleState = updated
-                            PatrolScheduleStore.save(context, updated)
+                            persistAndSync(updated, rescheduleAlarmsIfActive = true)
                             onShowMessage("ફિલ્ટર રાઉન્ડ બદલીને '$newRound' કર્યો.")
+                        },
+                        onResyncClick = {
+                            if (lastParsedIncoming.isNotEmpty()) {
+                                applyIncomingMerge(
+                                    incoming = lastParsedIncoming,
+                                    detectedMonthYear = scheduleState.monthYear,
+                                    fileNames = emptyList(),
+                                    totalSizeLabel = "",
+                                    statusMessage = "✓ PDF મુજબ ફરીથી અપડેટ (Re-sync) થયું.",
+                                    forceOverwriteManual = true
+                                )
+                            } else {
+                                onShowMessage("ફરીથી અપડેટ કરવા માટે PDF ફરી પસંદ કરો.")
+                            }
                         }
                     )
                 }
@@ -329,7 +422,7 @@ fun PatrolScheduleScreen(
                                 color = PatrolDeepGreen
                             )
                             Text(
-                                text = "PDF ઉપલબ્ધ ન હોય ત્યારે ${scheduleState.selectedRound} ની તારીખ અને ડ્યુટી પ્રકાર સીધો ઉમેરી શકો છો.",
+                                text = "PDF ઉપલબ્ધ ન હોય ત્યારે ${scheduleState.selectedRound} ની તારીખ, ટીમ, બીટ, સ્ટાફ અને સમય સીધો ઉમેરી શકો છો.",
                                 fontFamily = NotoSansGujaratiFontFamily,
                                 fontSize = 12.5.sp,
                                 color = PatrolMutedText
@@ -366,15 +459,13 @@ fun PatrolScheduleScreen(
                         val updated = scheduleState.copy(
                             settings = scheduleState.settings.copy(morningEnabled = enabled)
                         )
-                        scheduleState = updated
-                        PatrolScheduleStore.save(context, updated)
+                        persistAndSync(updated, rescheduleAlarmsIfActive = true)
                     },
                     onEveningToggle = { enabled ->
                         val updated = scheduleState.copy(
                             settings = scheduleState.settings.copy(eveningEnabled = enabled)
                         )
-                        scheduleState = updated
-                        PatrolScheduleStore.save(context, updated)
+                        persistAndSync(updated, rescheduleAlarmsIfActive = true)
                     },
                     onTestRingtone = {
                         PatrolAlarmAudioPlayer.startPreview(
@@ -386,27 +477,25 @@ fun PatrolScheduleScreen(
                         val updated = scheduleState.copy(
                             settings = scheduleState.settings.copy(volumePercent = vol)
                         )
-                        scheduleState = updated
-                        PatrolScheduleStore.save(context, updated)
+                        persistAndSync(updated)
                     },
                     onRingOnPatrolDaysToggle = { enabled ->
                         val updated = scheduleState.copy(
                             settings = scheduleState.settings.copy(ringOnPatrolDays = enabled)
                         )
-                        scheduleState = updated
-                        PatrolScheduleStore.save(context, updated)
+                        persistAndSync(updated, rescheduleAlarmsIfActive = true)
                     }
                 )
             }
 
-            // 5. Extracted Dates List Header
+            // 5. Extracted Dates List Header + Delete All for Month button
             item(key = "dates_list_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.DateRange,
@@ -415,20 +504,45 @@ fun PatrolScheduleScreen(
                         modifier = Modifier.size(19.dp)
                     )
                     Text(
-                        text = "${scheduleState.selectedRound} પેટ્રોલિંગ તારીખો ($dayCountGu દિવસ)",
+                        text = "${scheduleState.selectedRound} • ${scheduleState.monthLabel} ($dayCountGu દિવસ)",
                         fontFamily = NotoSansGujaratiFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.5.sp,
+                        fontSize = 14.sp,
                         color = PatrolDeepGreen,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (scheduleState.entries.isNotEmpty()) {
+                        TextButton(
+                            onClick = { showDeleteMonthDialog = true },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("patrol_delete_month_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteSweep,
+                                contentDescription = "આ મહિનાનું તમામ ડિલીટ કરો",
+                                tint = Color(0xFFB91C1C),
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "બધું ડિલીટ",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFB91C1C)
+                            )
+                        }
+                    }
                 }
             }
 
             if (scheduleState.entries.isEmpty()) {
                 item(key = "empty_dates") {
                     Text(
-                        text = "કોઈ પેટ્રોલિંગ તારીખ ઉમેરાયેલ નથી. PDF અપલોડ કરો અથવા નીચેથી નવી તારીખ ઉમેરો.",
+                        text = "કોઈ પેટ્રોલિંગ તારીખ ઉમેરાયેલ નથી. 1 અથવા વધુ PDF અપલોડ કરો અથવા નીચેથી નવી તારીખ ઉમેરો.",
                         fontFamily = NotoSansGujaratiFontFamily,
                         fontSize = 13.sp,
                         color = PatrolMutedText,
@@ -441,16 +555,14 @@ fun PatrolScheduleScreen(
                         entry = entry,
                         alarmSummary = alarmSummary,
                         alarmsEnabled = scheduleState.settings.morningEnabled || scheduleState.settings.eveningEnabled,
+                        onEdit = { editingEntry = entry },
                         onDelete = {
                             val updated = scheduleState.copy(
                                 entries = scheduleState.entries.filterNot { it.id == entry.id }
                             )
-                            scheduleState = updated
-                            PatrolScheduleStore.save(context, updated)
-                            if (updated.settings.alarmsActive) {
-                                PatrolAlarmScheduler.rescheduleAll(context, updated)
-                            }
-                            onShowMessage("તારીખ દૂર કરવામાં આવી.")
+                            persistAndSync(updated, rescheduleAlarmsIfActive = true)
+                            PatrolScheduleStore.deleteEntryFromFirestoreAsync(context, entry)
+                            onShowMessage("✓ તારીખ અને તેના એલાર્મ દૂર કરવામાં આવ્યા.")
                         }
                     )
                 }
@@ -478,10 +590,10 @@ fun PatrolScheduleScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "નવી તારીખ ઉમેરો (Add Manual Date)",
+                            text = "+ નવી તારીખ ઉમેરો",
                             fontFamily = NotoSansGujaratiFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            fontSize = 13.5.sp,
                             color = PatrolLightGreen
                         )
                     }
@@ -528,10 +640,12 @@ fun PatrolScheduleScreen(
     }
 
     if (showAddDateDialog) {
-        AddPatrolDateDialog(
+        PatrolDateEditorDialog(
             selectedRound = scheduleState.selectedRound,
+            defaultMonthYear = scheduleState.monthYear,
+            initialEntry = null,
             onDismiss = { showAddDateDialog = false },
-            onAdd = { dateIso, patrolType, isNight ->
+            onSave = { dateIso, patrolType, isNight, teamCode, beats, staffNames, timeWindow, startEndLocation, specialNotes ->
                 showAddDateDialog = false
                 val (displayGu, dowGu) = PatrolDateFormatterGu.formatDateParts(dateIso)
                 val newEntry = PatrolScheduleEntry(
@@ -542,15 +656,101 @@ fun PatrolScheduleScreen(
                     patrolTypeLabel = patrolType,
                     isNight = isNight,
                     roundName = scheduleState.selectedRound,
-                    source = "MANUAL"
+                    source = "MANUAL",
+                    teamCode = teamCode,
+                    beats = beats,
+                    staffNames = staffNames,
+                    timeWindow = timeWindow,
+                    startEndLocation = startEndLocation,
+                    specialNotes = specialNotes,
+                    manuallyEdited = true
                 )
+                val merge = PatrolScheduleMergeEngine.mergeEntries(
+                    existing = scheduleState.entries,
+                    incoming = listOf(newEntry),
+                    forceOverwriteManual = true
+                )
+                val newMonthYear = PatrolDateFormatterGu.monthYearFromIso(dateIso)
                 val updated = scheduleState.copy(
+                    monthYear = newMonthYear.ifBlank { scheduleState.monthYear },
                     monthLabel = PatrolDateFormatterGu.formatMonthLabel(dateIso),
-                    entries = (scheduleState.entries + newEntry).sortedBy { it.dateIso }
+                    entries = merge.mergedEntries
                 )
-                scheduleState = updated
-                PatrolScheduleStore.save(context, updated)
+                persistAndSync(
+                    updated = updated,
+                    entriesToMirror = listOf(newEntry),
+                    rescheduleAlarmsIfActive = true
+                )
                 onShowMessage("✓ $displayGu ($dowGu) ઉમેરાઈ ગઈ.")
+            }
+        )
+    }
+
+    editingEntry?.let { current ->
+        PatrolDateEditorDialog(
+            selectedRound = current.roundName,
+            defaultMonthYear = scheduleState.monthYear,
+            initialEntry = current,
+            onDismiss = { editingEntry = null },
+            onSave = { dateIso, patrolType, isNight, teamCode, beats, staffNames, timeWindow, startEndLocation, specialNotes ->
+                editingEntry = null
+                val (displayGu, dowGu) = PatrolDateFormatterGu.formatDateParts(dateIso)
+                val edited = current.copy(
+                    dateIso = dateIso,
+                    displayDateGu = displayGu,
+                    dayOfWeekGu = dowGu,
+                    patrolTypeLabel = patrolType,
+                    isNight = isNight,
+                    teamCode = teamCode,
+                    beats = beats,
+                    staffNames = staffNames,
+                    timeWindow = timeWindow,
+                    startEndLocation = startEndLocation,
+                    specialNotes = specialNotes,
+                    manuallyEdited = true
+                )
+                val remaining = scheduleState.entries.filterNot { it.id == current.id }
+                val updated = scheduleState.copy(
+                    monthYear = PatrolDateFormatterGu.monthYearFromIso(dateIso).ifBlank { scheduleState.monthYear },
+                    monthLabel = PatrolDateFormatterGu.formatMonthLabel(dateIso),
+                    entries = (remaining + edited).sortedBy { it.dateIso }
+                )
+                if (current.dateIso != dateIso) {
+                    PatrolScheduleStore.deleteEntryFromFirestoreAsync(context, current)
+                }
+                persistAndSync(
+                    updated = updated,
+                    entriesToMirror = listOf(edited),
+                    rescheduleAlarmsIfActive = true
+                )
+                onShowMessage("✓ $displayGu ની વિગતો અપડેટ થઈ.")
+            }
+        )
+    }
+
+    if (showDeleteMonthDialog) {
+        ConfirmDeleteMonthDialog(
+            monthLabel = scheduleState.monthLabel,
+            count = scheduleState.entries.size,
+            onDismiss = { showDeleteMonthDialog = false },
+            onConfirm = {
+                showDeleteMonthDialog = false
+                val removed = scheduleState.entries
+                removed.forEach { entry ->
+                    PatrolScheduleStore.deleteEntryFromFirestoreAsync(context, entry)
+                }
+                PatrolAlarmScheduler.cancelAll(context)
+                val updated = scheduleState.copy(
+                    entries = emptyList(),
+                    uploadedFiles = emptyList(),
+                    uploadedFileName = "",
+                    uploadedFileSizeLabel = "",
+                    uploadSuccess = false,
+                    hasSkippedManualEdits = false
+                )
+                lastParsedIncoming = emptyList()
+                persistAndSync(updated, rescheduleAlarmsIfActive = false)
+                onShowMessage("✓ ${scheduleState.monthLabel} ની તમામ તારીખો અને એલાર્મ ડિલીટ થઈ ગયા.")
             }
         )
     }

@@ -6,8 +6,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -143,7 +145,8 @@ internal fun PatrolRangePdfUploadCard(
     showRoundMenu: Boolean,
     onPickFileClick: () -> Unit,
     onToggleRoundMenu: () -> Unit,
-    onSelectRound: (String) -> Unit
+    onSelectRound: (String) -> Unit,
+    onResyncClick: () -> Unit = {}
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -205,10 +208,10 @@ internal fun PatrolRangePdfUploadCard(
             }
 
             Text(
-                text = "રેન્જની માસિક PDF અપલોડ કરો, ${state.selectedRound} નું પેટ્રોલિંગ આપોઆપ અલગ થશે.",
+                text = "1 અથવા વધુ PDF (વિગતવાર ઓર્ડર + તારીજ) એકસાથે કે વારાફરતી અપલોડ કરો. ${state.selectedRound} ની તારીખો, ટીમ, બીટ, સ્ટાફ અને સમય આપોઆપ મર્જ થશે.",
                 fontFamily = NotoSansGujaratiFontFamily,
-                fontSize = 12.5.sp,
-                lineHeight = 18.sp,
+                fontSize = 12.sp,
+                lineHeight = 17.5.sp,
                 color = PatrolMutedText
             )
 
@@ -261,14 +264,27 @@ internal fun PatrolRangePdfUploadCard(
                             modifier = Modifier.size(34.dp)
                         )
                         Text(
-                            text = "પેટ્રોલિંગ PDF ફાઈલ અહીં પસંદ કરો (PDF, Excel)",
+                            text = "એક અથવા વધુ PDF અહીં પસંદ કરો (PDF, Excel)",
                             fontFamily = NotoSansGujaratiFontFamily,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = PatrolDeepGreen,
                             textAlign = TextAlign.Center
                         )
-                        if (state.uploadSuccess && state.uploadedFileName.isNotBlank()) {
+                        Text(
+                            text = "ગુજરાતી OCR / નવા મહિના માટે AI ઓટો-ડિટેક્શન",
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontSize = 11.sp,
+                            color = PatrolMutedText,
+                            textAlign = TextAlign.Center
+                        )
+                        if (state.uploadSuccess && (state.uploadedFiles.isNotEmpty() || state.uploadedFileName.isNotBlank())) {
+                            val badgeLabel = if (state.uploadedFiles.size > 1) {
+                                "${PatrolDateFormatterGu.toGujaratiDigits(state.uploadedFiles.size)} ફાઈલો મર્જ (${state.uploadedFileSizeLabel}) ✓ સફળ"
+                            } else {
+                                val name = state.uploadedFiles.firstOrNull() ?: state.uploadedFileName
+                                "$name (${state.uploadedFileSizeLabel}) ✓ અપલોડ સફળ"
+                            }
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = Color(0xFFE5F2E8),
@@ -286,7 +302,7 @@ internal fun PatrolRangePdfUploadCard(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "${state.uploadedFileName} (${state.uploadedFileSizeLabel}) ✓ અપલોડ સફળ",
+                                        text = badgeLabel,
                                         fontFamily = NotoSansGujaratiFontFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -296,6 +312,57 @@ internal fun PatrolRangePdfUploadCard(
                                     )
                                 }
                             }
+                            if (state.uploadedFiles.size > 1) {
+                                Text(
+                                    text = state.uploadedFiles.joinToString(" • "),
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontSize = 10.5.sp,
+                                    color = PatrolMutedText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.hasSkippedManualEdits) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFFF8E7),
+                    border = BorderStroke(1.dp, PatrolHeritageGold.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "તમારા મેન્યુઅલ એડિટ સુરક્ષિત રખાયા છે.",
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = PatrolDeepGreen,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onResyncClick,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("patrol_resync_manual_btn")
+                        ) {
+                            Text(
+                                text = "ફરીથી અપડેટ કરો",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = PatrolDeepGreen
+                            )
                         }
                     }
                 }
@@ -645,35 +712,38 @@ private fun AlarmTimeRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PatrolScheduleEntryCard(
     entry: PatrolScheduleEntry,
     alarmSummary: String,
     alarmsEnabled: Boolean,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val badgeBg = if (entry.isNight) Color(0xFFECE7F6) else Color(0xFFE7F1EA)
     val badgeFg = if (entry.isNight) Color(0xFF4A2E7E) else PatrolDeepGreen
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = PatrolEntryCardBg,
         border = BorderStroke(1.dp, PatrolEntryBorder),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -681,15 +751,65 @@ internal fun PatrolScheduleEntryCard(
                         imageVector = Icons.Outlined.CalendarToday,
                         contentDescription = null,
                         tint = PatrolDeepGreen,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "${entry.displayDateGu} (${entry.dayOfWeekGu})",
                         fontFamily = NotoSansGujaratiFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
-                        color = PatrolDeepGreen
+                        color = PatrolDeepGreen,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.testTag("patrol_edit_entry_${entry.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = "એડિટ કરો",
+                        tint = PatrolDeepGreen,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("patrol_delete_entry_${entry.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "ડિલીટ કરો",
+                        tint = Color(0xFFB91C1C),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // Badges row: Team Code, Patrol Type, Manually Edited
+            FlowRow(
+                modifier = Modifier.padding(end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (entry.teamCode.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = PatrolHeritageGold.copy(alpha = 0.2f),
+                        border = BorderStroke(0.8.dp, PatrolHeritageGold.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = "ટીમ: ${entry.teamCode}",
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = PatrolDeepGreen,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
                 }
 
                 Surface(
@@ -700,41 +820,82 @@ internal fun PatrolScheduleEntryCard(
                         text = entry.patrolTypeLabel,
                         fontFamily = NotoSansGujaratiFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         color = badgeFg,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = if (alarmsEnabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
-                        contentDescription = null,
-                        tint = if (alarmsEnabled) PatrolHeritageGold else PatrolMutedText,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = alarmSummary,
-                        fontFamily = NotoSansGujaratiFontFamily,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = PatrolMutedText
-                    )
+                if (entry.manuallyEdited) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFFE0F2FE),
+                        border = BorderStroke(0.8.dp, Color(0xFF0284C7).copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = "એડિટેડ",
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp,
+                            color = Color(0xFF0369A1),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.testTag("patrol_delete_entry_${entry.id}")
+            if (entry.beats.isNotEmpty()) {
+                EntryMetaRow(
+                    icon = Icons.Outlined.Terrain,
+                    label = "બીટ: ${entry.beats.joinToString(" • ")}",
+                    tint = PatrolLightGreen
+                )
+            }
+
+            if (entry.staffNames.isNotEmpty()) {
+                EntryMetaRow(
+                    icon = Icons.Outlined.Groups,
+                    label = "સ્ટાફ: ${entry.staffNames.joinToString(", ")}",
+                    tint = PatrolDeepGreen
+                )
+            }
+
+            if (entry.timeWindow.isNotBlank() || entry.startEndLocation.isNotBlank()) {
+                val timeLoc = listOf(entry.timeWindow, entry.startEndLocation)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • ")
+                EntryMetaRow(
+                    icon = Icons.Outlined.Schedule,
+                    label = timeLoc,
+                    tint = PatrolMutedText
+                )
+            }
+
+            if (entry.specialNotes.isNotBlank()) {
+                EntryMetaRow(
+                    icon = Icons.Outlined.StickyNote2,
+                    label = "નોંધ: ${entry.specialNotes}",
+                    tint = Color(0xFF8A5A00)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(top = 1.dp, end = 8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "તારીખ કાઢો",
-                    tint = Color(0xFFB91C1C),
-                    modifier = Modifier.size(20.dp)
+                    imageVector = if (alarmsEnabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
+                    contentDescription = null,
+                    tint = if (alarmsEnabled) PatrolHeritageGold else PatrolMutedText,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = alarmSummary,
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = PatrolMutedText
                 )
             }
         }
@@ -742,16 +903,90 @@ internal fun PatrolScheduleEntryCard(
 }
 
 @Composable
-internal fun AddPatrolDateDialog(
-    selectedRound: String,
-    onDismiss: () -> Unit,
-    onAdd: (dateIso: String, patrolType: String, isNight: Boolean) -> Unit
+private fun EntryMetaRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color
 ) {
-    val todayCal = remember { Calendar.getInstance() }
-    var year by remember { mutableIntStateOf(2027) }
-    var month by remember { mutableIntStateOf(1) } // 1..12
-    var day by remember { mutableIntStateOf(todayCal.get(Calendar.DAY_OF_MONTH).coerceIn(1, 28)) }
-    var selectedTypeIndex by remember { mutableIntStateOf(0) }
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(end = 10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(14.dp)
+        )
+        Text(
+            text = label,
+            fontFamily = NotoSansGujaratiFontFamily,
+            fontSize = 12.sp,
+            lineHeight = 16.5.sp,
+            color = PatrolDeepGreen.copy(alpha = 0.9f)
+        )
+    }
+}
+
+@Composable
+internal fun PatrolDateEditorDialog(
+    selectedRound: String,
+    defaultMonthYear: String,
+    initialEntry: PatrolScheduleEntry? = null,
+    onDismiss: () -> Unit,
+    onSave: (
+        dateIso: String,
+        patrolType: String,
+        isNight: Boolean,
+        teamCode: String,
+        beats: List<String>,
+        staffNames: List<String>,
+        timeWindow: String,
+        startEndLocation: String,
+        specialNotes: String
+    ) -> Unit
+) {
+    val initParts = remember(initialEntry, defaultMonthYear) {
+        val baseIso = initialEntry?.dateIso?.takeIf { it.length >= 10 }
+            ?: if (defaultMonthYear.matches(Regex("""^20\d{2}-(0[1-9]|1[0-2])$"""))) {
+                "$defaultMonthYear-01"
+            } else {
+                val cal = Calendar.getInstance()
+                String.format(
+                    Locale.US,
+                    "%04d-%02d-%02d",
+                    cal.get(Calendar.YEAR),
+                    cal.get(Calendar.MONTH) + 1,
+                    cal.get(Calendar.DAY_OF_MONTH)
+                )
+            }
+        val parts = baseIso.split("-")
+        Triple(
+            parts.getOrNull(0)?.toIntOrNull() ?: 2027,
+            parts.getOrNull(1)?.toIntOrNull() ?: 1,
+            parts.getOrNull(2)?.toIntOrNull() ?: 1
+        )
+    }
+
+    var year by remember { mutableIntStateOf(initParts.first) }
+    var month by remember { mutableIntStateOf(initParts.second.coerceIn(1, 12)) }
+    var day by remember { mutableIntStateOf(initParts.third.coerceIn(1, 31)) }
+    var selectedTypeIndex by remember {
+        val idx = initialEntry?.let { e ->
+            PATROL_TYPE_OPTIONS.indexOfFirst { it.first == e.patrolTypeLabel }
+                .takeIf { it >= 0 } ?: if (e.isNight) 2 else 0
+        } ?: 0
+        mutableIntStateOf(idx)
+    }
+    var teamCode by remember { mutableStateOf(initialEntry?.teamCode.orEmpty()) }
+    var beatsText by remember { mutableStateOf(initialEntry?.beats?.joinToString(", ").orEmpty()) }
+    var staffText by remember { mutableStateOf(initialEntry?.staffNames?.joinToString(", ").orEmpty()) }
+    var timeWindow by remember { mutableStateOf(initialEntry?.timeWindow.orEmpty()) }
+    var startEndLocation by remember { mutableStateOf(initialEntry?.startEndLocation.orEmpty()) }
+    var specialNotes by remember { mutableStateOf(initialEntry?.specialNotes.orEmpty()) }
 
     val maxDaysInMonth = remember(year, month) {
         val c = Calendar.getInstance().apply {
@@ -769,12 +1004,14 @@ internal fun AddPatrolDateDialog(
         PatrolDateFormatterGu.formatDateParts(previewIso)
     }
 
+    val isEditing = initialEntry != null
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
         title = {
             Text(
-                text = "નવી પેટ્રોલિંગ તારીખ ઉમેરો",
+                text = if (isEditing) "પેટ્રોલિંગ તારીખ એડિટ કરો" else "નવી પેટ્રોલિંગ તારીખ ઉમેરો",
                 fontFamily = NotoSansGujaratiFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
@@ -782,9 +1019,15 @@ internal fun AddPatrolDateDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
-                    text = "રાઉન્ડ: $selectedRound",
+                    text = "રાઉન્ડ: ${initialEntry?.roundName ?: selectedRound}",
                     fontFamily = NotoSansGujaratiFontFamily,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -816,7 +1059,7 @@ internal fun AddPatrolDateDialog(
                 ) {
                     DateStepperColumn("દિવસ", safeDay, { day = if (safeDay <= 1) maxDaysInMonth else safeDay - 1 }, { day = if (safeDay >= maxDaysInMonth) 1 else safeDay + 1 })
                     DateStepperColumn("મહિનો", month, { month = if (month <= 1) 12 else month - 1 }, { month = if (month >= 12) 1 else month + 1 })
-                    DateStepperColumn("વર્ષ", year, { year = (year - 1).coerceAtLeast(2025) }, { year = (year + 1).coerceAtMost(2032) })
+                    DateStepperColumn("વર્ષ", year, { year = (year - 1).coerceAtLeast(2025) }, { year = (year + 1).coerceAtMost(2035) })
                 }
 
                 Text(
@@ -827,7 +1070,7 @@ internal fun AddPatrolDateDialog(
                     color = PatrolDeepGreen
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     PATROL_TYPE_OPTIONS.forEachIndexed { idx, (label, _) ->
                         val selected = selectedTypeIndex == idx
                         Surface(
@@ -859,19 +1102,138 @@ internal fun AddPatrolDateDialog(
                         }
                     }
                 }
+
+                OutlinedTextField(
+                    value = teamCode,
+                    onValueChange = { teamCode = it },
+                    label = { Text("ટીમ કોડ (દા.ત. S-2)", fontFamily = NotoSansGujaratiFontFamily, fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = beatsText,
+                    onValueChange = { beatsText = it },
+                    label = { Text("બીટ (અલ્પવિરામથી: દુબડી, સામુદ્રી, વિછુડા)", fontFamily = NotoSansGujaratiFontFamily, fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = staffText,
+                    onValueChange = { staffText = it },
+                    label = { Text("સ્ટાફ નામો (અલ્પવિરામથી અલગ)", fontFamily = NotoSansGujaratiFontFamily, fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = timeWindow,
+                    onValueChange = { timeWindow = it },
+                    label = { Text("સમય (દા.ત. રાત્રે 11:00 થી 04:00)", fontFamily = NotoSansGujaratiFontFamily, fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = startEndLocation,
+                    onValueChange = { startEndLocation = it },
+                    label = { Text("સ્થળ / ડેપો (દા.ત. પ્લાસવા ડેપો)", fontFamily = NotoSansGujaratiFontFamily, fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = specialNotes,
+                    onValueChange = { specialNotes = it },
+                    label = { Text("ખાસ નોંધ", fontFamily = NotoSansGujaratiFontFamily, fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 3
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val (typeLabel, isNight) = PATROL_TYPE_OPTIONS[selectedTypeIndex]
-                    onAdd(previewIso, typeLabel, isNight)
+                    val beats = beatsText.split(",", "،", "•").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                    val staff = staffText.split(",", "،").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                    onSave(
+                        previewIso,
+                        typeLabel,
+                        isNight,
+                        teamCode.trim(),
+                        beats,
+                        staff,
+                        timeWindow.trim(),
+                        startEndLocation.trim(),
+                        specialNotes.trim()
+                    )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PatrolDeepGreen),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("ઉમેરો", fontFamily = NotoSansGujaratiFontFamily, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isEditing) "સાચવો" else "ઉમેરો",
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("રદ કરો", fontFamily = NotoSansGujaratiFontFamily, color = PatrolMutedText)
+            }
+        }
+    )
+}
+
+@Composable
+internal fun ConfirmDeleteMonthDialog(
+    monthLabel: String,
+    count: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val countGu = PatrolDateFormatterGu.toGujaratiDigits(count)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.DeleteSweep,
+                contentDescription = null,
+                tint = Color(0xFFB91C1C),
+                modifier = Modifier.size(32.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "આ મહિનાનું તમામ ડિલીટ કરો?",
+                fontFamily = NotoSansGujaratiFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                color = PatrolDeepGreen,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Text(
+                text = "$monthLabel ની કુલ $countGu પેટ્રોલિંગ તારીખો અને તેના 09:00 AM / 08:00 PM એલાર્મ કાયમી ધોરણે દૂર થશે.",
+                fontFamily = NotoSansGujaratiFontFamily,
+                fontSize = 13.5.sp,
+                lineHeight = 20.sp,
+                color = PatrolMutedText,
+                textAlign = TextAlign.Center
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C1C)),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("patrol_confirm_delete_month_btn")
+            ) {
+                Text("તમામ ડિલીટ કરો", fontFamily = NotoSansGujaratiFontFamily, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

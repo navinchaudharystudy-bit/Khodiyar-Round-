@@ -289,6 +289,7 @@ fun MoreHubScreen(
         if (initialModule == MoreModule.PATROL_SCHEDULE) {
             com.example.ui.patrol.PatrolScheduleScreen(
                 profileBeatOrRound = session.assignedBeat.ifBlank { com.example.data.patrol.DEFAULT_PATROL_ROUND },
+                userName = session.displayName,
                 onBack = { onModuleOpened(null) },
                 onOpenGpsTracking = {
                     onModuleOpened(null)

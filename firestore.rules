@@ -474,6 +474,27 @@ service cloud.firestore {
       allow delete: if isValidId(trackId) && isOwnerOrAdmin();
     }
 
+    match /patrol_schedules/{docId} {
+      allow get, list: if isAuthorizedStaff();
+      allow create, update: if isValidId(docId) && isAuthorizedStaff() &&
+                               isOptionalString(incoming(), 'entryId', 160) &&
+                               isOptionalString(incoming(), 'dateIso', 20) &&
+                               isOptionalString(incoming(), 'monthYear', 12) &&
+                               isOptionalString(incoming(), 'displayDateGu', 80) &&
+                               isOptionalString(incoming(), 'dayOfWeekGu', 40) &&
+                               isOptionalString(incoming(), 'patrolTypeLabel', 160) &&
+                               isOptionalBool(incoming(), 'isNight') &&
+                               isOptionalString(incoming(), 'roundName', 120) &&
+                               isOptionalString(incoming(), 'source', 40) &&
+                               isOptionalString(incoming(), 'teamCode', 40) &&
+                               isOptionalString(incoming(), 'timeWindow', 120) &&
+                               isOptionalString(incoming(), 'startEndLocation', 200) &&
+                               isOptionalString(incoming(), 'specialNotes', 1000) &&
+                               isOptionalBool(incoming(), 'manuallyEdited') &&
+                               hasValidAuditMetadata(incoming());
+      allow delete: if isValidId(docId) && isOwnerOrAdmin();
+    }
+
     match /sightings/{sightingId} {
       allow get, list: if isAuthorizedStaff();
       allow create, update: if isValidId(sightingId) && isAuthorizedStaff() && isValidWildlifeSighting(incoming());
