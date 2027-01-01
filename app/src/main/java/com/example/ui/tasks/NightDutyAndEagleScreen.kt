@@ -108,7 +108,7 @@ fun NightDutyAndEagleScreen(
     ) {
         // Unified Light Forest Green (#3E7A5D) official header
         OfficialPageHeader(
-            title = "નાઈટ ડ્યુટી & ઇગલ",
+            title = "નાઈટપત્રક",
             subtitle = "ખોડિયાર રાઉન્ડ • ગુજરાત વન વિભાગ",
             onBack = onBack,
             backTestTag = "night_duty_eagle_back_btn"

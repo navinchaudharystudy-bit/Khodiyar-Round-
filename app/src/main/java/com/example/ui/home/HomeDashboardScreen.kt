@@ -90,6 +90,8 @@ fun HomeDashboardScreen(
     unreadNotificationsCount: Int = 0,
     onQuickGpsCamera: () -> Unit = {},
     onQuickRegisters: () -> Unit = {},
+    onQuickPatrolSchedule: () -> Unit = {},
+    onQuickNightPatrak: () -> Unit = {},
     onQuickSettings: () -> Unit = {},
     onQuickSmartMeasure: () -> Unit = {},
     onQuickSos: () -> Unit,
@@ -740,7 +742,11 @@ fun HomeDashboardScreen(
                 // Row 4
                 QuickActionItem("ડિજિટલ મેપ", Icons.Filled.Map, "quick_digital_map", onClick = onQuickDigitalMap),
                 QuickActionItem("સેટિંગ્સ", Icons.Filled.Settings, "quick_settings", onClick = onQuickSettings),
-                QuickActionItem("AI માપન", Icons.Filled.Straighten, "quick_smart_measure", onClick = onQuickSmartMeasure)
+                QuickActionItem("AI માપન", Icons.Filled.Straighten, "quick_smart_measure", onClick = onQuickSmartMeasure),
+                // Row 5
+                QuickActionItem("રજિસ્ટર", Icons.Filled.FolderCopy, "quick_registers", onClick = onQuickRegisters),
+                QuickActionItem("પેટ્રોલિંગ શેડ્યૂલ", Icons.Filled.Alarm, "quick_patrol_schedule", onClick = onQuickPatrolSchedule),
+                QuickActionItem("નાઈટપત્રક", Icons.Filled.NightsStay, "quick_night_patrak", onClick = onQuickNightPatrak)
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

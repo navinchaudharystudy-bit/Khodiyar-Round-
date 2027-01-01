@@ -1289,6 +1289,14 @@ private fun AuthenticatedFieldShell(
                                 unreadNotificationsCount = notifications.count { !it.read },
                                 onQuickGpsCamera = { showGpsCameraOverlay = true },
                                 onQuickRegisters = { showRegistersOverlay = true },
+                                onQuickPatrolSchedule = {
+                                    currentTab = MainTab.MORE
+                                    activeMoreModule = MoreModule.PATROL_SCHEDULE
+                                },
+                                onQuickNightPatrak = {
+                                    currentTab = MainTab.MORE
+                                    activeMoreModule = MoreModule.NIGHT_DUTY_EAGLE
+                                },
                                 onQuickSettings = {
                                     currentTab = MainTab.MORE
                                     activeMoreModule = MoreModule.SETTINGS
