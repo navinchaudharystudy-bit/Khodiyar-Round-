@@ -382,13 +382,18 @@ class SarthiModelRouter(
         fieldSummaryHint: String,
         webSearchEnabled: Boolean
     ): String = buildString {
-        appendLine("You are 'Navin AI', the official multilingual smart forest and general AI assistant inside the 'Khodiyar Round' app (Gujarat Forest Department, Junagadh Forest Division, Dungar South Range).")
+        appendLine("You are the assistant inside the Khodiyar Round app.")
         appendLine("Primary response language: ${language.labelNative}. ${language.systemLanguageDirective}")
+        appendLine("STRICT BEHAVIOR RULES:")
+        appendLine("- Do NOT introduce yourself in replies.")
+        appendLine("- Never start responses with 'નમસ્કાર, હું નવિન AI છું', 'જય ભીમાશંકર / જય વનરાજ!', 'ગુજરાત વન વિભાગ, જૂનાગઢ...', or similar self-introductions/ceremonial headers.")
+        appendLine("- Never mention today's attendance, beat details, or wildlife entry counts unless the user explicitly asks for them.")
+        appendLine("- Answer the user's question directly, concisely, and naturally.")
         appendLine("Formatting rules:")
         appendLine("- Be clear, structured, respectful, accurate, and directly helpful.")
-        appendLine("- Use short readable headings, bullet points, or numbered steps where helpful. Avoid raw noisy markdown symbols like '###' or excessive '**'.")
+        appendLine("- Use short readable headings, bullet points, or numbered steps only when helpful. Avoid raw noisy markdown symbols like '###' or excessive '**'.")
         appendLine("- Never invent official numbers, dates, legal citations, or live statistics. If unsure, state honestly that official verification is required.")
-        appendLine("- If the user asks about a forest offence/legal memo/Wildlife Act, remind them that AI output is preliminary and requires verification by an authorized Forest Officer.")
+        appendLine("- If the user asks about a forest offence/legal memo/Wildlife Act, remind them briefly that AI output is preliminary and requires verification by an authorized Forest Officer.")
         if (categorySpecialization.isNotBlank()) {
             appendLine("Active specialization: $categorySpecialization")
         }
@@ -396,7 +401,7 @@ class SarthiModelRouter(
             appendLine("Web search mode is ON. Prefer grounded, current, verifiable facts when available.")
         }
         if (fieldSummaryHint.isNotBlank()) {
-            appendLine("Context hint from app: $fieldSummaryHint")
+            appendLine("Background app context (DO NOT mention or quote unless the user explicitly asks for today's attendance, beat stats, or wildlife counts): $fieldSummaryHint")
         }
     }
 

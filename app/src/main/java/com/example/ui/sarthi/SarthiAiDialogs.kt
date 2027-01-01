@@ -48,6 +48,13 @@ fun SarthiHistorySideDrawer(
     sessions: List<SarthiChatSession>,
     activeSessionId: String,
     legacyNavinSessions: List<NavinAiChatSessionRecord> = emptyList(),
+    language: SarthiLanguage = SarthiLanguage.GUJARATI,
+    autoSpeakEnabled: Boolean = false,
+    isSpeaking: Boolean = false,
+    onSelectLanguage: (SarthiLanguage) -> Unit = {},
+    onToggleAutoSpeak: (Boolean) -> Unit = {},
+    onOpenVoiceSheet: () -> Unit = {},
+    onStopSpeaking: () -> Unit = {},
     onNewChat: () -> Unit,
     onSelectSession: (SarthiChatSession) -> Unit,
     onDeleteSession: (String) -> Unit,
@@ -56,6 +63,7 @@ fun SarthiHistorySideDrawer(
     onDismiss: () -> Unit
 ) {
     val totalCount = sessions.size + legacyNavinSessions.size
+    val accentGreen = if (palette.isDark) Color(0xFF74C69D) else Color(0xFF00441B)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Dimmed backdrop scrim
@@ -76,22 +84,22 @@ fun SarthiHistorySideDrawer(
             )
         }
 
-        // Slide-over panel from the right edge
+        // Slide-over Left Hamburger Menu Drawer (≡)
         AnimatedVisibility(
             visible = visible,
-            enter = slideInHorizontally(initialOffsetX = { it }),
-            exit = slideOutHorizontally(targetOffsetX = { it }),
-            modifier = Modifier.align(Alignment.CenterEnd)
+            enter = slideInHorizontally(initialOffsetX = { -it }),
+            exit = slideOutHorizontally(targetOffsetX = { -it }),
+            modifier = Modifier.align(Alignment.CenterStart)
         ) {
             Surface(
                 color = palette.headerSurface,
-                shadowElevation = 12.dp,
-                shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
-                border = BorderStroke(1.dp, palette.accentGold.copy(alpha = 0.35f)),
+                shadowElevation = 14.dp,
+                shape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
+                border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier
                     .fillMaxHeight()
-                    .widthIn(min = 280.dp, max = 332.dp)
-                    .fillMaxWidth(0.85f)
+                    .widthIn(min = 286.dp, max = 336.dp)
+                    .fillMaxWidth(0.86f)
             ) {
                 Column(
                     modifier = Modifier
@@ -109,14 +117,14 @@ fun SarthiHistorySideDrawer(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                Icons.Outlined.History,
-                                contentDescription = null,
-                                tint = palette.accentGold,
-                                modifier = Modifier.size(22.dp)
+                            NavinAiLogo(
+                                size = 24.dp,
+                                primaryColor = accentGreen,
+                                accentColor = palette.accentGold,
+                                contentDescription = "Navin AI"
                             )
                             Text(
-                                text = "Navin AI હિસ્ટ્રી",
+                                text = "Navin AI મેનુ",
                                 fontFamily = NotoSansGujaratiFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
@@ -135,7 +143,7 @@ fun SarthiHistorySideDrawer(
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
 
                     // Prominent "નવી ચેટ" button
                     Button(
@@ -144,7 +152,7 @@ fun SarthiHistorySideDrawer(
                             onDismiss()
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.primary,
+                            containerColor = Color(0xFF00441B),
                             contentColor = Color.White
                         ),
                         shape = RoundedCornerShape(12.dp),
@@ -164,17 +172,191 @@ fun SarthiHistorySideDrawer(
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = palette.accentGold.copy(alpha = 0.28f))
+                    HorizontalDivider(color = palette.border)
                     Spacer(Modifier.height(10.dp))
 
-                    Text(
-                        text = "બધી સાચવેલી વાતચીતો ($totalCount)",
-                        fontFamily = NotoSansGujaratiFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = palette.textMuted,
+                    // 1. ભાષા પસંદગી (Language): ગુજરાતી / हिन्दी / English
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Translate,
+                            contentDescription = null,
+                            tint = accentGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "ભાષા પસંદગી",
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = palette.textPrimary
+                        )
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SarthiLanguage.entries.forEach { lang ->
+                            val selected = lang == language
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) Color(0xFF00441B) else palette.surfaceElevated,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) Color(0xFF00441B) else palette.border
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onSelectLanguage(lang) }
+                                    .testTag("drawer_lang_${lang.name.lowercase()}")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = when (lang) {
+                                            SarthiLanguage.GUJARATI -> "ગુજરાતી"
+                                            SarthiLanguage.HINDI -> "हिन्दी"
+                                            SarthiLanguage.ENGLISH -> "English"
+                                        },
+                                        fontFamily = if (lang == SarthiLanguage.ENGLISH) HeaderEnglishSansFamily else NotoSansGujaratiFontFamily,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                        color = if (selected) Color.White else palette.textPrimary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // 2. સ્પીચ / વોઈસ સેટિંગ્સ (Speech / Audio)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.surfaceElevated,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSpeaking || autoSpeakEnabled) Icons.Filled.GraphicEq else Icons.Outlined.HeadsetMic,
+                                        contentDescription = null,
+                                        tint = accentGreen,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "સ્પીચ / વોઈસ સેટિંગ્સ",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = palette.textPrimary
+                                        )
+                                        Text(
+                                            text = if (autoSpeakEnabled) "ઓટો વાંચન ચાલુ" else "ઓટો વાંચન બંધ",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontSize = 11.sp,
+                                            color = palette.textMuted
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = autoSpeakEnabled,
+                                    onCheckedChange = onToggleAutoSpeak,
+                                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF00441B)),
+                                    modifier = Modifier.testTag("drawer_auto_speak_switch")
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenVoiceSheet()
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, accentGreen.copy(alpha = 0.55f)),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("drawer_open_voice_btn")
+                                ) {
+                                    Icon(Icons.Outlined.Mic, contentDescription = null, tint = accentGreen, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "લાઈવ વોઈસ મોડ",
+                                        fontFamily = NotoSansGujaratiFontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accentGreen
+                                    )
+                                }
+                                if (isSpeaking) {
+                                    OutlinedButton(
+                                        onClick = onStopSpeaking,
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(1.dp, Color(0xFFDC2626)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Stop, contentDescription = "રોકો", tint = Color(0xFFDC2626), modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = palette.border)
+                    Spacer(Modifier.height(10.dp))
+
+                    // 3. ચેટ હિસ્ટ્રી (Chat History)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                         modifier = Modifier.padding(bottom = 8.dp)
-                    )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.History,
+                            contentDescription = null,
+                            tint = accentGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "ચેટ હિસ્ટ્રી ($totalCount)",
+                            fontFamily = NotoSansGujaratiFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = palette.textPrimary
+                        )
+                    }
 
                     if (totalCount == 0) {
                         Box(
@@ -191,13 +373,13 @@ fun SarthiHistorySideDrawer(
                                     Icons.Outlined.Forum,
                                     contentDescription = null,
                                     tint = palette.textMuted.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.size(36.dp)
                                 )
                                 Text(
                                     text = "હજુ કોઈ જૂની વાતચીત સેવ નથી.",
                                     fontFamily = NotoSansGujaratiFontFamily,
                                     color = palette.textMuted,
-                                    fontSize = 13.5.sp
+                                    fontSize = 13.sp
                                 )
                             }
                         }
@@ -211,7 +393,7 @@ fun SarthiHistorySideDrawer(
                             if (sessions.isNotEmpty()) {
                                 item(key = "section_general") {
                                     Text(
-                                        text = "સામાન્ય ચેટ (Sarthi • ${sessions.size})",
+                                        text = "સામાન્ય ચેટ (${sessions.size})",
                                         fontFamily = NotoSansGujaratiFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp,

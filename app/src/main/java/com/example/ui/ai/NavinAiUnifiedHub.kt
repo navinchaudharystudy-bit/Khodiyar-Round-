@@ -158,8 +158,8 @@ private fun NavinAiModeSegmentedSwitch(
         shadowElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(top = 10.dp, bottom = 2.dp)
+            .padding(horizontal = 12.dp)
+            .padding(top = 6.dp, bottom = 4.dp)
     ) {
         Row(
             modifier = Modifier

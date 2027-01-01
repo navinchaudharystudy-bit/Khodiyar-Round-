@@ -96,6 +96,7 @@ enum class MoreModule(val title: String, val subtitle: String, val icon: ImageVe
     USER_MANAGEMENT("એકાઉન્ટ મેનેજમેન્ટ", "લોગિન એકાઉન્ટ્સ, દૂર (Remove) અને રોલ કંટ્રોલ (સુપર એડમિન)", Icons.Filled.AdminPanelSettings),
     PASSWORD_MANAGEMENT("પાસવર્ડ (PIN) મેનેજમેન્ટ", "ભૂમિકા મુજબ સુરક્ષિત PIN/પાસવર્ડ અપડેટ (સુપર એડમિન / વનપાલ)", Icons.Filled.Key),
     SMART_MEASURE("AI માપન અને ગણતરી", "ઓપ્ટિકલ કેલિબ્રેશન, વૃક્ષ ઊંચાઈ, લાકડા ઘનફળ અને AI કાઉન્ટ", Icons.Filled.Straighten),
+    PATROL_SCHEDULE("પેટ્રોલિંગ શેડ્યૂલ અને એલાર્મ", "માસિક PDF અપલોડ, રાઉન્ડ ફિલ્ટર અને 09:00 / 20:00 રિંગિંગ એલાર્મ", Icons.Filled.Alarm),
     SETTINGS("સેટિંગ્સ", "પ્રોફાઈલ, એકાઉન્ટ, PIN, બેકઅપ, સિંક અને સુરક્ષા ઓડિટ", Icons.Filled.Settings),
     APP_CREATOR("એપ નિર્માતા • હેલ્પ સેન્ટર", "N.K. Chaudhari • સંપર્ક, સોશિયલ અને હેલ્પ સેન્ટર", Icons.Filled.WorkspacePremium)
 }
@@ -282,6 +283,18 @@ fun MoreHubScreen(
                 onToggleMapLayerVisible = onToggleMapLayerVisible,
                 onDeleteMapLayer = onDeleteMapLayer,
                 onBack = { onModuleOpened(null) }
+            )
+            return
+        }
+        if (initialModule == MoreModule.PATROL_SCHEDULE) {
+            com.example.ui.patrol.PatrolScheduleScreen(
+                profileBeatOrRound = session.assignedBeat.ifBlank { com.example.data.patrol.DEFAULT_PATROL_ROUND },
+                onBack = { onModuleOpened(null) },
+                onOpenGpsTracking = {
+                    onModuleOpened(null)
+                    onOpenStaffGpsModule()
+                },
+                onShowMessage = onShowMessage
             )
             return
         }
@@ -678,6 +691,8 @@ fun MoreHubScreen(
                     }
                 }
 
+                MoreModule.PATROL_SCHEDULE -> Unit
+
                 MoreModule.APP_CREATOR -> AppCreatorScreen(
                     isSuperAdmin = accessLevel == com.example.data.model.AccessLevel.SUPER_ADMIN,
                     contactEmail = session.creatorContactEmail,
@@ -695,6 +710,7 @@ fun MoreHubScreen(
         val visibleModules = remember(accessLevel) {
             buildList {
                 add(MoreModule.SETTINGS)
+                add(MoreModule.PATROL_SCHEDULE)
                 add(MoreModule.REPORTS_EXPORT)
                 add(MoreModule.TASK_MANAGEMENT)
                 add(MoreModule.FIRE_MANAGEMENT)

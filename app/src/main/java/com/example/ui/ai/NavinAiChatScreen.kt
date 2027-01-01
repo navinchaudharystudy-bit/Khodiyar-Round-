@@ -637,26 +637,13 @@ fun NavinAiChatScreen(
         }
         }
 
-        // 4. Messages Area OR Welcome Greeting Card + 2x2 Quick Action Grid
+        // 4. Messages Area OR Clean Full-Screen Open Empty Canvas (no welcome card, no 4 action boxes)
         if (messages.isEmpty() && !isSending) {
-            Column(
+            Spacer(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                NavinAiCenteredWelcome(
-                    officerName = officerDisplayName,
-                    isEnabled = !isSending,
-                    onAgentPromptClick = { prompt ->
-                        if (!isSending) {
-                            onSendMessage(prompt, "", null, null, "")
-                        }
-                    }
-                )
-            }
+            )
         } else {
             LazyColumn(
                 state = listState,
@@ -712,38 +699,22 @@ fun NavinAiChatScreen(
                     item(key = "navin_ai_typing") {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(vertical = 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
                         ) {
-                            NavinAiLogo(
-                                size = 26.dp,
-                                primaryColor = HeaderDeepGreen,
-                                accentColor = HeaderRoyalGold,
-                                contentDescription = "Navin AI વિચાર કરી રહ્યું છે"
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = NavinDeepForestActive
                             )
-                            Surface(
-                                color = Color.White,
-                                shape = RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp),
-                                border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.45f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = HeaderDeepGreen
-                                    )
-                                    Text(
-                                        text = "Navin AI વિશ્લેષણ કરી રહ્યું છે...",
-                                        fontFamily = GujaratiFontFamily,
-                                        fontSize = 12.5.sp,
-                                        color = HeaderDeepGreen
-                                    )
-                                }
-                            }
+                            Text(
+                                text = "જવાબ તૈયાર થઈ રહ્યો છે...",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontSize = 13.sp,
+                                color = NavinSubtextDark
+                            )
                         }
                     }
                 }
@@ -1330,91 +1301,84 @@ private fun NavinAiMessageBubble(
     onOpenSettings: () -> Unit = {}
 ) {
     val isUser = message.isUser
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.Top
-    ) {
-        if (!isUser) {
-            if (message.isError) {
-                Icon(
-                    imageVector = Icons.Filled.ErrorOutline,
-                    contentDescription = "ભૂલ",
-                    tint = HeaderSosRed,
-                    modifier = Modifier
-                        .padding(top = 4.dp, end = 8.dp)
-                        .size(24.dp)
-                )
-            } else {
-                // Official Forest Green star avatar for every Navin AI reply
-                NavinAiLogo(
-                    size = 28.dp,
-                    primaryColor = NavinAiStarForestGreen,
-                    accentColor = NavinAiStarRoyalGold,
-                    contentDescription = "Navin AI",
-                    modifier = Modifier.padding(top = 4.dp, end = 8.dp)
-                )
-            }
-        }
-
-        Column(
-            modifier = if (isUser) Modifier.widthIn(max = 310.dp) else Modifier.weight(1f),
-            horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
+    if (isUser) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
         ) {
-            Surface(
-                color = when {
-                    message.isError -> SosEmergencyContainer
-                    isUser -> NavinAiStarForestGreen
-                    else -> Color.White
-                },
-                shape = if (isUser) {
-                    RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp)
-                } else {
-                    RoundedCornerShape(6.dp, 16.dp, 16.dp, 16.dp)
-                },
-                border = when {
-                    !isUser && !message.isError -> BorderStroke(1.dp, NavinAiChipBorder)
-                    isUser -> null
-                    else -> null
-                },
-                shadowElevation = if (isUser) 1.dp else 1.dp,
-                modifier = if (!isUser) Modifier.fillMaxWidth() else Modifier
+            Column(
+                modifier = Modifier.widthIn(max = 310.dp),
+                horizontalAlignment = Alignment.End
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    color = NavinDeepForestActive,
+                    shape = RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp),
+                    shadowElevation = 0.dp
                 ) {
-                    if (message.photoPath.isNotBlank()) {
-                        PhotoPreviewThumb(
-                            photoPath = message.photoPath,
-                            contentDescription = "મોકલેલો ફોટો",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                        )
-                    }
-                    if (message.text.isNotBlank()) {
-                        if (!isUser && !message.isError) {
-                            NavinAiNotionContent(rawText = message.text)
-                        } else {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (message.photoPath.isNotBlank()) {
+                            PhotoPreviewThumb(
+                                photoPath = message.photoPath,
+                                contentDescription = "મોકલેલો ફોટો",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        }
+                        if (message.text.isNotBlank()) {
                             Text(
-                                text = if (message.isError) stripRawMarkdownForCopy(message.text) else message.text,
-                                fontFamily = GujaratiFontFamily,
-                                fontSize = 13.5.sp,
-                                color = if (message.isError) Color(0xFF690005) else Color.White
+                                text = message.text,
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = Color.White
                             )
                         }
                     }
                 }
             }
+        }
+    } else {
+        // Full-screen borderless AI reply directly on the clean screen background
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (message.photoPath.isNotBlank()) {
+                PhotoPreviewThumb(
+                    photoPath = message.photoPath,
+                    contentDescription = "મોકલેલો ફોટો",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            }
+            if (message.text.isNotBlank()) {
+                if (!message.isError) {
+                    NavinAiNotionContent(rawText = message.text)
+                } else {
+                    Text(
+                        text = stripRawMarkdownForCopy(message.text),
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontSize = 14.sp,
+                        color = Color(0xFF991B1B)
+                    )
+                }
+            }
 
-            if (!isUser && message.isError && isApiKeyRelatedError(message.text)) {
-                Spacer(Modifier.height(8.dp))
+            if (message.isError && isApiKeyRelatedError(message.text)) {
                 Button(
                     onClick = onOpenSettings,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = HeaderDeepGreen,
+                        containerColor = NavinDeepForestActive,
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(50),
@@ -1431,38 +1395,28 @@ private fun NavinAiMessageBubble(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "સેટિંગ્સમાં API Key સેટ કરો",
-                        fontFamily = GujaratiFontFamily,
+                        fontFamily = NotoSansGujaratiFontFamily,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            // One-tap Legal Action Row below every AI reply
-            if (!isUser && !message.isError && message.text.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
+            // Borderless compact action row below AI reply
+            if (!message.isError && message.text.isNotBlank()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ReplyActionChip(Icons.Filled.ContentCopy, "નકલ (Copy)", onCopy)
-                    ReplyActionChip(Icons.Filled.Share, "WhatsApp શેર", onWhatsApp)
-                    ReplyActionChip(Icons.Filled.BookmarkAdd, "ડાયરીમાં સેવ", onSaveToDiary)
-                    ReplyActionChip(Icons.Filled.PictureAsPdf, "A4 PDF પ્રિન્ટ/ડાઉનલોડ", onDownloadPdf)
-                    ReplyActionChip(Icons.Filled.Call, "કૉલ કરો", onCall)
+                    ReplyActionChip(Icons.Outlined.ContentCopy, "કોપી", onCopy)
+                    ReplyActionChip(Icons.Outlined.Share, "શેર", onWhatsApp)
+                    ReplyActionChip(Icons.Outlined.BookmarkAdd, "ડાયરી", onSaveToDiary)
+                    ReplyActionChip(Icons.Outlined.PictureAsPdf, "PDF", onDownloadPdf)
+                    ReplyActionChip(Icons.Outlined.Call, "કૉલ", onCall)
                 }
             }
-
-            Text(
-                text = message.timestamp,
-                fontFamily = HeaderEnglishSansFamily,
-                fontSize = 10.5.sp,
-                color = Color(0xFF64748B),
-                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp)
-            )
         }
     }
 }
@@ -1473,40 +1427,30 @@ private fun ReplyActionChip(
     label: String,
     onClick: () -> Unit
 ) {
-    Box(
+    Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(50))
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = Color.White,
-            border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.45f))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = HeaderDeepGreen,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = label,
-                    fontFamily = GujaratiFontFamily,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = HeaderDeepGreen,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = Color(0xFF4B5E52),
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = label,
+            fontFamily = NotoSansGujaratiFontFamily,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xFF4B5E52),
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 

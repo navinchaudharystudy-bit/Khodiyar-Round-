@@ -295,28 +295,12 @@ fun SarthiAiScreen(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            // ─── 1. Shared Official Deep Forest Header + Scenic Hero Banner ───
+            // ─── 1. Shared Official Deep Forest Header ───────────────────────────
             com.example.ui.ai.NavinAiOfficialForestHeader(
                 onMenuClick = { showHistoryDrawer = true }
             )
 
-            com.example.ui.ai.NavinAiScenicHeroBanner(
-                palette = palette,
-                title = headerTitle,
-                language = state.settings.language,
-                showLanguageMenu = showLanguageMenu,
-                isAudioActive = speakingMessageId != null || state.settings.autoSpeakReplies,
-                showScenicSilhouettes = showScenicSilhouettes,
-                onToggleLanguageMenu = { showLanguageMenu = !showLanguageMenu },
-                onSelectLanguage = { lang ->
-                    vm.setLanguage(lang)
-                    showLanguageMenu = false
-                },
-                onVoiceToggle = { showVoiceSheet = true },
-                onOpenHistory = { showHistoryDrawer = true }
-            )
-
-            // Swapped Segmented Mode Switch: LEFT = "સામાન્ય ચેટ" (default active) | RIGHT = "સ્માર્ટ એજન્ટ"
+            // Segmented Mode Switch flush under header: LEFT = "સામાન્ય ચેટ" (default active) | RIGHT = "સ્માર્ટ એજન્ટ"
             if (modeSwitchBar != null) {
                 modeSwitchBar(palette)
             }
@@ -330,117 +314,44 @@ fun SarthiAiScreen(
                     customBody(palette)
                 }
             } else {
-            // ─── 2. Smooth Transition: Welcome State ↔ Interactive Chat State ─
-            AnimatedContent(
-                targetState = state.messages.isEmpty(),
-                transitionSpec = {
-                    fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-                },
-                label = "sarthi_view_transition",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) { isWelcome ->
-                if (isWelcome) {
-                    SarthiWelcomeHome(
-                        palette = palette,
-                        onTopicPromptClick = { prompt ->
-                            vm.sendMessage(prompt, fieldSummaryHint)
-                        }
-                    )
-                } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        // Top bar pill: "વિષયો પર પાછા જાઓ" + Active Module Badge
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = palette.cardSurface,
-                                border = BorderStroke(1.dp, palette.border),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clickable { vm.startNewChat() }
-                                    .testTag("sarthi_back_to_topics_btn")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "વિષયો પર પાછા જાઓ",
-                                        tint = palette.primaryOnDarkSafe,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "વિષયો પર પાછા જાઓ",
-                                        fontFamily = NotoSansGujaratiFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.5.sp,
-                                        color = palette.textPrimary
-                                    )
+            // ─── 2. Clean Full-Screen Open Chat Area (no cards, no back pill) ──
+            if (state.messages.isEmpty()) {
+                Spacer(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(state.messages, key = { it.id }) { msg ->
+                        if (msg.isUser) {
+                            SarthiUserBubble(palette = palette, message = msg)
+                        } else {
+                            SarthiAiResponseCard(
+                                palette = palette,
+                                message = msg,
+                                isSpeaking = speakingMessageId == msg.id,
+                                isRegenerateEnabled = !state.isGenerating,
+                                onCopy = {
+                                    copyToClipboard(context, msg.text)
+                                    onShowMessage("જવાબ કોપી થઈ ગયો છે.")
+                                },
+                                onShare = { shareText(context, msg.text) },
+                                onRegenerate = { vm.regenerateLastReply(fieldSummaryHint) },
+                                onToggleSpeak = { speakMessage(msg.id, msg.text) },
+                                onOpenSourceUrl = { url ->
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    }
                                 }
-                            }
-
-                            if (state.activeCategoryTitle.isNotBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = palette.accentGold.copy(alpha = if (palette.isDark) 0.22f else 0.14f),
-                                    border = BorderStroke(0.8.dp, palette.accentGold.copy(alpha = 0.55f)),
-                                    modifier = Modifier.widthIn(max = 185.dp)
-                                ) {
-                                    Text(
-                                        text = state.activeCategoryTitle,
-                                        fontFamily = NotoSansGujaratiFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.sp,
-                                        color = if (palette.isDark) palette.accentGold else palette.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(state.messages, key = { it.id }) { msg ->
-                                if (msg.isUser) {
-                                    SarthiUserBubble(palette = palette, message = msg)
-                                } else {
-                                    SarthiAiResponseCard(
-                                        palette = palette,
-                                        message = msg,
-                                        isSpeaking = speakingMessageId == msg.id,
-                                        isRegenerateEnabled = !state.isGenerating,
-                                        onCopy = {
-                                            copyToClipboard(context, msg.text)
-                                            onShowMessage("જવાબ કોપી થઈ ગયો છે.")
-                                        },
-                                        onShare = { shareText(context, msg.text) },
-                                        onRegenerate = { vm.regenerateLastReply(fieldSummaryHint) },
-                                        onToggleSpeak = { speakMessage(msg.id, msg.text) },
-                                        onOpenSourceUrl = { url ->
-                                            runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                            }
-                                        }
-                                    )
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -504,13 +415,27 @@ fun SarthiAiScreen(
             }
         }
 
-        // ─── 4. Merged Slide-Over Side Chat History Drawer ───────────────────
+        // ─── 4. Left Hamburger Drawer (Language, Speech/Audio & History) ─────
         SarthiHistorySideDrawer(
             visible = showHistoryDrawer,
             palette = palette,
             sessions = state.sessions,
             activeSessionId = state.activeSessionId,
             legacyNavinSessions = legacyNavinSessions,
+            language = state.settings.language,
+            autoSpeakEnabled = state.settings.autoSpeakReplies,
+            isSpeaking = speakingMessageId != null,
+            onSelectLanguage = { lang ->
+                vm.setLanguage(lang)
+            },
+            onToggleAutoSpeak = { enabled ->
+                vm.updateSettings(state.settings.copy(autoSpeakReplies = enabled))
+            },
+            onOpenVoiceSheet = { showVoiceSheet = true },
+            onStopSpeaking = {
+                runCatching { ttsEngine?.stop() }
+                speakingMessageId = null
+            },
             onNewChat = {
                 if (onCustomNewChat != null) onCustomNewChat() else vm.startNewChat()
             },
@@ -943,109 +868,75 @@ private fun SarthiAiResponseCard(
     onToggleSpeak: () -> Unit,
     onOpenSourceUrl: (String) -> Unit
 ) {
+    // Full-screen borderless AI reply directly on the clean screen background
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(topStart = 4.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 14.dp),
-            color = if (message.isError) Color(0xFFFFF7ED) else palette.cardSurface,
-            border = BorderStroke(1.dp, if (message.isError) Color(0xFFF59E0B).copy(alpha = 0.5f) else palette.border),
-            shadowElevation = if (palette.isDark) 0.dp else 1.dp,
-            modifier = Modifier.fillMaxWidth(0.95f)
-        ) {
-            Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-                // Subtle #B0892B Heritage Gold left border
-                Box(
-                    modifier = Modifier
-                        .width(3.5.dp)
-                        .fillMaxHeight()
-                        .background(if (message.isError) Color(0xFFD97706) else palette.accentGold)
+        if (message.webSearchUsed) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color(0xFFDCFCE7)
+            ) {
+                Text(
+                    text = "વેબ સ્ત્રોત",
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF166534),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 13.dp, vertical = 11.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        com.example.ui.ai.NavinAiLogo(
-                            size = 20.dp,
-                            contentDescription = null
-                        )
-                        Text(
-                            text = message.modelLabel.ifBlank { "Google Gemini" },
-                            fontFamily = HeaderEnglishSansFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = palette.primaryOnDarkSafe
-                        )
-                        if (message.webSearchUsed) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0xFFDCFCE7)
-                            ) {
-                                Text(
-                                    text = "વેબ સ્ત્રોત",
-                                    fontFamily = NotoSansGujaratiFontFamily,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF166534),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
-                    }
+            }
+        }
 
-                    if (message.isStreaming && message.text.isBlank()) {
-                        SarthiTypingIndicator(palette = palette)
-                    } else {
-                        Text(
-                            text = if (message.isStreaming) "${message.text} ▍" else message.text,
-                            fontFamily = NotoSansGujaratiFontFamily,
-                            fontSize = 14.sp,
-                            lineHeight = 22.sp,
-                            color = if (message.isError) Color(0xFF92400E) else palette.textPrimary
-                        )
-                    }
+        if (message.isStreaming && message.text.isBlank()) {
+            SarthiTypingIndicator(palette = palette)
+        } else {
+            Text(
+                text = if (message.isStreaming) "${message.text} ▍" else message.text,
+                fontFamily = NotoSansGujaratiFontFamily,
+                fontSize = 15.sp,
+                lineHeight = 24.sp,
+                color = if (message.isError) Color(0xFF92400E) else palette.textPrimary,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
-                    if (message.sources.isNotEmpty()) {
-                        HorizontalDivider(color = palette.border)
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = "સંદર્ભ સ્ત્રોતો:",
-                                fontFamily = NotoSansGujaratiFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                color = palette.primaryOnDarkSafe
-                            )
-                            message.sources.take(4).forEach { src ->
-                                Text(
-                                    text = "↗ ${src.title}",
-                                    fontFamily = HeaderEnglishSansFamily,
-                                    fontSize = 11.5.sp,
-                                    color = if (palette.isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .clickable { onOpenSourceUrl(src.url) }
-                                        .padding(vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
+        if (message.sources.isNotEmpty()) {
+            Column(
+                modifier = Modifier.padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = "સંદર્ભ સ્ત્રોતો:",
+                    fontFamily = NotoSansGujaratiFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    color = palette.primaryOnDarkSafe
+                )
+                message.sources.take(4).forEach { src ->
+                    Text(
+                        text = "↗ ${src.title}",
+                        fontFamily = HeaderEnglishSansFamily,
+                        fontSize = 12.sp,
+                        color = if (palette.isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clickable { onOpenSourceUrl(src.url) }
+                            .padding(vertical = 2.dp)
+                    )
                 }
             }
         }
 
-        // Action Bar: કોપી, શેર, ફરી બનાવો, સાંભળો
+        // Borderless Action Bar: કોપી, શેર, ફરી બનાવો, સાંભળો
         if (!message.isStreaming && message.text.isNotBlank()) {
             Row(
-                modifier = Modifier.padding(start = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SarthiActionChip(palette, "કોપી", Icons.Outlined.ContentCopy, onCopy, "sarthi_action_copy")
@@ -1116,38 +1007,31 @@ private fun SarthiActionChip(
     tag: String,
     highlighted: Boolean = false
 ) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (highlighted) palette.primary else palette.cardSurface,
-        border = BorderStroke(
-            0.8.dp,
-            if (highlighted) palette.primary else palette.border
-        ),
+    Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(50))
+            .background(if (highlighted) com.example.ui.ai.NavinDeepForestActive else Color.Transparent)
             .clickable(onClick = onClick)
-            .testTag(tag)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (highlighted) SarthiGoldBright else palette.primaryOnDarkSafe,
-                modifier = Modifier.size(13.dp)
-            )
-            Text(
-                text = label,
-                fontFamily = NotoSansGujaratiFontFamily,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (highlighted) Color.White else palette.textPrimary,
-                maxLines = 1
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (highlighted) Color.White else palette.textMuted,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            fontFamily = NotoSansGujaratiFontFamily,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (highlighted) Color.White else palette.textMuted,
+            maxLines = 1
+        )
     }
 }
 
