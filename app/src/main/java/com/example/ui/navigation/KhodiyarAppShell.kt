@@ -734,7 +734,9 @@ private fun AuthenticatedFieldShell(
                 // Status bar safe area background strip so clock/battery never collide with scrolled cards
                 if (!showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
                     val useLightForestStatusBar = currentTab == MainTab.MORE &&
-                        (activeMoreModule == MoreModule.TASK_MANAGEMENT || activeMoreModule == MoreModule.NIGHT_DUTY_EAGLE) &&
+                        (activeMoreModule == MoreModule.TASK_MANAGEMENT ||
+                            activeMoreModule == MoreModule.NIGHT_DUTY_EAGLE ||
+                            activeMoreModule == MoreModule.VAN_SAMPARK) &&
                         !showSosOverlay && !showPbrOverlay && !showLionIdOverlay &&
                         !showHierarchyOverlay && !showStaffTreeOverlay && !showSmartMeasureOverlay
                     Box(
@@ -802,7 +804,51 @@ private fun AuthenticatedFieldShell(
                 val mainContentBox: @Composable () -> Unit = {
                 val activeEagleAlarm by com.example.service.EagleCallAudioPlayer.activeAlarm.collectAsStateWithLifecycle()
                 val activeNightDutyAlarm by com.example.service.NightDutyAudioPlayer.activeAlarm.collectAsStateWithLifecycle()
+                val vanSamparkUnread by remember(currentUserId) {
+                    com.example.data.vansampark.VanSamparkRepository.observeTotalUnread(context, currentUserId)
+                }.collectAsStateWithLifecycle(initialValue = 0)
+                val incomingVsCall by remember(currentUserId) {
+                    com.example.data.vansampark.VanSamparkRepository.observeIncomingCalls(context, currentUserId)
+                }.collectAsStateWithLifecycle(initialValue = null)
+                var activeVsCall by remember { mutableStateOf<com.example.data.vansampark.VanSamparkCall?>(null) }
+                val liveVsCall by remember(activeVsCall?.id) {
+                    val cid = activeVsCall?.id.orEmpty()
+                    if (cid.isNotBlank()) com.example.data.vansampark.VanSamparkRepository.observeCall(context, cid)
+                    else kotlinx.coroutines.flow.flowOf(null)
+                }.collectAsStateWithLifecycle(initialValue = activeVsCall)
+
+                LaunchedEffect(liveVsCall?.status) {
+                    if (liveVsCall?.status == com.example.data.vansampark.VanSamparkCall.STATUS_ENDED) {
+                        activeVsCall = null
+                    }
+                }
+                val displayedCall = liveVsCall ?: activeVsCall ?: incomingVsCall
+                val vsScope = rememberCoroutineScope()
                 var showEagleSummaryFromAlarm by remember { mutableStateOf(false) }
+
+                displayedCall?.let { call ->
+                    com.example.ui.vansampark.ActiveVanSamparkCallOverlay(
+                        call = call,
+                        currentUid = currentUserId,
+                        onAccept = {
+                            activeVsCall = call.copy(status = com.example.data.vansampark.VanSamparkCall.STATUS_ACCEPTED)
+                            vsScope.launch {
+                                com.example.data.vansampark.VanSamparkRepository.updateCallStatus(
+                                    context, call.id, com.example.data.vansampark.VanSamparkCall.STATUS_ACCEPTED
+                                )
+                            }
+                        },
+                        onEnd = {
+                            activeVsCall = null
+                            vsScope.launch {
+                                com.example.data.vansampark.VanSamparkRepository.updateCallStatus(
+                                    context, call.id, com.example.data.vansampark.VanSamparkCall.STATUS_ENDED
+                                )
+                            }
+                        },
+                        onShowMessage = { viewModel.showMessage(it) }
+                    )
+                }
 
                 activeNightDutyAlarm?.let { ndAlarm ->
                     com.example.ui.tasks.ActiveNightDutyAlarmDialog(
@@ -1297,6 +1343,11 @@ private fun AuthenticatedFieldShell(
                                     currentTab = MainTab.MORE
                                     activeMoreModule = MoreModule.NIGHT_DUTY_EAGLE
                                 },
+                                onQuickVanSampark = {
+                                    currentTab = MainTab.MORE
+                                    activeMoreModule = MoreModule.VAN_SAMPARK
+                                },
+                                vanSamparkUnreadCount = vanSamparkUnread,
                                 onQuickSettings = {
                                     currentTab = MainTab.MORE
                                     activeMoreModule = MoreModule.SETTINGS
@@ -1463,6 +1514,8 @@ private fun AuthenticatedFieldShell(
                                 onSaveTask = { viewModel.saveTask(it) },
                                 onDeleteTask = { viewModel.deleteTask(it) },
                                 onOpenGpsCamera = { showGpsCameraOverlay = true },
+                                vanSamparkUnreadCount = vanSamparkUnread,
+                                onStartInAppCall = { activeVsCall = it },
                                 onSaveDocument = { viewModel.saveDocument(it) },
                                 onDeleteDocument = { viewModel.deleteDocument(it) },
                                 onSaveVaultFolder = { name, parentId -> viewModel.saveVaultFolder(name, parentId) },

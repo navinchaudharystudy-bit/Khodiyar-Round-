@@ -937,5 +937,72 @@ service cloud.firestore {
         existing().get('ownerUid', '') == request.auth.uid
       );
     }
+
+    // --- વન સંપર્ક (Official Staff Chat, Groups & Call Signaling) ---
+    match /chat_rooms/{roomId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(roomId) && isSignedIn() &&
+                               isOptionalString(incoming(), 'type', 16) &&
+                               isOptionalString(incoming(), 'name', 160) &&
+                               isOptionalString(incoming(), 'iconEmoji', 16) &&
+                               isOptionalString(incoming(), 'createdBy', 160) &&
+                               isOptionalString(incoming(), 'lastMessage', 500) &&
+                               isOptionalNumber(incoming(), 'lastMessageTimeMillis') &&
+                               (!('members' in incoming()) || incoming().members is list);
+      allow delete: if isValidId(roomId) && isSignedIn() && (
+        isSuperAdmin() ||
+        existing().get('createdBy', '') == request.auth.uid
+      );
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn();
+        allow create: if isValidId(messageId) && isSignedIn() &&
+                         incoming().get('senderId', '') == request.auth.uid &&
+                         isOptionalString(incoming(), 'senderName', 160) &&
+                         isOptionalString(incoming(), 'text', 4000) &&
+                         isOptionalString(incoming(), 'type', 24) &&
+                         isOptionalString(incoming(), 'mediaUrl', 2000) &&
+                         isOptionalString(incoming(), 'fileName', 200) &&
+                         isOptionalNumber(incoming(), 'latitude') &&
+                         isOptionalNumber(incoming(), 'longitude') &&
+                         isOptionalNumber(incoming(), 'voiceDurationSec') &&
+                         isOptionalNumber(incoming(), 'createdAtMillis');
+        allow update: if isValidId(messageId) && isSignedIn();
+        allow delete: if isValidId(messageId) && isSignedIn() && (
+          isSuperAdmin() ||
+          existing().get('senderId', '') == request.auth.uid
+        );
+      }
+    }
+
+    match /calls/{callId} {
+      allow get, list: if isSignedIn() && (
+        resource.data.get('callerId', '') == request.auth.uid ||
+        resource.data.get('receiverId', '') == request.auth.uid ||
+        isAdminOrForester()
+      );
+      allow create: if isValidId(callId) && isSignedIn() &&
+                       incoming().get('callerId', '') == request.auth.uid &&
+                       isOptionalString(incoming(), 'roomId', 160) &&
+                       isOptionalString(incoming(), 'callerName', 160) &&
+                       isOptionalString(incoming(), 'callerPhone', 30) &&
+                       isOptionalString(incoming(), 'receiverId', 160) &&
+                       isOptionalString(incoming(), 'receiverName', 160) &&
+                       isOptionalString(incoming(), 'receiverPhone', 30) &&
+                       isOptionalString(incoming(), 'type', 16) &&
+                       isOptionalString(incoming(), 'status', 20) &&
+                       isOptionalString(incoming(), 'offer', 8000) &&
+                       isOptionalString(incoming(), 'answer', 8000) &&
+                       isOptionalNumber(incoming(), 'createdAtMillis') &&
+                       isOptionalNumber(incoming(), 'updatedAtMillis');
+      allow update: if isValidId(callId) && isSignedIn() && (
+        existing().get('callerId', '') == request.auth.uid ||
+        existing().get('receiverId', '') == request.auth.uid
+      );
+      allow delete: if isValidId(callId) && isSignedIn() && (
+        isSuperAdmin() ||
+        existing().get('callerId', '') == request.auth.uid
+      );
+    }
   }
 }

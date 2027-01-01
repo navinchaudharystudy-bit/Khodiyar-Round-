@@ -98,6 +98,7 @@ enum class MoreModule(val title: String, val subtitle: String, val icon: ImageVe
     SMART_MEASURE("AI માપન અને ગણતરી", "ઓપ્ટિકલ કેલિબ્રેશન, વૃક્ષ ઊંચાઈ, લાકડા ઘનફળ અને AI કાઉન્ટ", Icons.Filled.Straighten),
     PATROL_SCHEDULE("પેટ્રોલિંગ શેડ્યૂલ", "માસિક PDF અપલોડ, રાઉન્ડ ફિલ્ટર અને 09:00 / 20:00 રિંગિંગ એલાર્મ", Icons.Filled.Alarm),
     NIGHT_DUTY_EAGLE("નાઈટપત્રક", "ઇગલ કોલ (5:30 PM) અને નાઈટ ડ્યુટી પત્રક એલાર્મ", Icons.Filled.NightsStay),
+    VAN_SAMPARK("વન સંપર્ક", "સ્ટાફ ચેટ, ગ્રુપ સંદેશ અને ઓડિયો/વીડિયો કોલ", Icons.Filled.Forum),
     SETTINGS("સેટિંગ્સ", "પ્રોફાઈલ, એકાઉન્ટ, PIN, બેકઅપ, સિંક અને સુરક્ષા ઓડિટ", Icons.Filled.Settings),
     APP_CREATOR("એપ નિર્માતા • હેલ્પ સેન્ટર", "N.K. Chaudhari • સંપર્ક, સોશિયલ અને હેલ્પ સેન્ટર", Icons.Filled.WorkspacePremium)
 }
@@ -144,6 +145,8 @@ fun MoreHubScreen(
     onSaveTask: (ForestTaskEntity) -> Unit,
     onDeleteTask: (ForestTaskEntity) -> Unit = {},
     onOpenGpsCamera: () -> Unit = {},
+    vanSamparkUnreadCount: Int = 0,
+    onStartInAppCall: (com.example.data.vansampark.VanSamparkCall) -> Unit = {},
     onSaveDocument: (ForestDocumentEntity) -> Unit,
     onDeleteDocument: (ForestDocumentEntity) -> Unit = {},
     onSaveVaultFolder: (String, String?) -> Unit = { _, _ -> },
@@ -324,6 +327,19 @@ fun MoreHubScreen(
                 attendance = attendance,
                 currentUserId = currentUserId,
                 onBack = navigateBackFromModule,
+                onShowMessage = onShowMessage
+            )
+            return
+        }
+        if (initialModule == MoreModule.VAN_SAMPARK) {
+            com.example.ui.vansampark.VanSamparkHubScreen(
+                session = session,
+                currentUserId = currentUserId,
+                accessUsers = accessUsers,
+                employees = employees,
+                onBack = navigateBackFromModule,
+                onOpenGpsCamera = onOpenGpsCamera,
+                onStartInAppCall = onStartInAppCall,
                 onShowMessage = onShowMessage
             )
             return
@@ -740,6 +756,7 @@ fun MoreHubScreen(
 
                 MoreModule.PATROL_SCHEDULE -> Unit
                 MoreModule.NIGHT_DUTY_EAGLE -> Unit
+                MoreModule.VAN_SAMPARK -> Unit
 
                 MoreModule.APP_CREATOR -> AppCreatorScreen(
                     isSuperAdmin = accessLevel == com.example.data.model.AccessLevel.SUPER_ADMIN,
@@ -758,6 +775,7 @@ fun MoreHubScreen(
         val visibleModules = remember(accessLevel) {
             buildList {
                 add(MoreModule.SETTINGS)
+                add(MoreModule.VAN_SAMPARK)
                 add(MoreModule.REPORTS_EXPORT)
                 add(MoreModule.TASK_MANAGEMENT)
                 add(MoreModule.FIRE_MANAGEMENT)
@@ -807,6 +825,7 @@ fun MoreHubScreen(
                 val isSettingsCard = module == MoreModule.SETTINGS
                 val badge = when (module) {
                     MoreModule.NOTIFICATIONS -> notifications.count { !it.read }
+                    MoreModule.VAN_SAMPARK -> vanSamparkUnreadCount
                     MoreModule.FIRE_MANAGEMENT -> tasks.count { isFireTaskCategory(it.category) && it.status != "COMPLETED" }
                     MoreModule.TASK_MANAGEMENT -> tasks.count { !isFireTaskCategory(it.category) && it.status != "COMPLETED" }
                     MoreModule.SETTINGS -> pendingAccountRequestsCount

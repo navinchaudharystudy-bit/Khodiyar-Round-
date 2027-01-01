@@ -92,6 +92,8 @@ fun HomeDashboardScreen(
     onQuickRegisters: () -> Unit = {},
     onQuickPatrolSchedule: () -> Unit = {},
     onQuickNightPatrak: () -> Unit = {},
+    onQuickVanSampark: () -> Unit = {},
+    vanSamparkUnreadCount: Int = 0,
     onQuickSettings: () -> Unit = {},
     onQuickSmartMeasure: () -> Unit = {},
     onQuickSos: () -> Unit,
@@ -746,7 +748,15 @@ fun HomeDashboardScreen(
                 // Row 5
                 QuickActionItem("રજિસ્ટર", Icons.Filled.FolderCopy, "quick_registers", onClick = onQuickRegisters),
                 QuickActionItem("પેટ્રોલિંગ શેડ્યૂલ", Icons.Filled.Alarm, "quick_patrol_schedule", onClick = onQuickPatrolSchedule),
-                QuickActionItem("નાઈટપત્રક", Icons.Filled.NightsStay, "quick_night_patrak", onClick = onQuickNightPatrak)
+                QuickActionItem("નાઈટપત્રક", Icons.Filled.NightsStay, "quick_night_patrak", onClick = onQuickNightPatrak),
+                // Row 6
+                QuickActionItem(
+                    title = "વન સંપર્ક",
+                    icon = Icons.Filled.Forum,
+                    tag = "quick_van_sampark",
+                    badgeCount = vanSamparkUnreadCount,
+                    onClick = onQuickVanSampark
+                )
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
