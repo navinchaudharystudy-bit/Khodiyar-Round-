@@ -37,6 +37,7 @@ data class PatrolStatistics(
     val maxSlopeDeg: Double = 0.0,
     val minSlopeDeg: Double = 0.0,
     val avgSlopeDeg: Double = 0.0,
+    val hasValidAltitude: Boolean = false,
     val samples: List<PatrolChartSample> = emptyList(),
     val elevationSamples: List<PatrolChartSample> = emptyList(),
     val markerCount: Int = 0,
@@ -103,10 +104,12 @@ object PatrolStatisticsEngine {
         visitedMarkersPercent: Int = 0
     ): PatrolStatistics {
         if (points.isEmpty()) {
+            // Single Source of Truth: never allow trackLength > 0 when points.size == 0
             return PatrolStatistics(
-                trackLengthKm = fallbackDistanceKm,
+                trackLengthKm = 0.0,
                 recordDurationSeconds = fallbackDurationSeconds.coerceAtLeast(0L),
                 pointCount = 0,
+                hasValidAltitude = false,
                 markerCount = markerCount,
                 visitedMarkersPercent = visitedMarkersPercent
             )
@@ -257,7 +260,8 @@ object PatrolStatisticsEngine {
             )
         }
 
-        val trackKm = if (cumDistMeters > 0.0) cumDistMeters / 1000.0 else fallbackDistanceKm
+        // Strictly calculate track length from saved points (Haversine sum)
+        val trackKm = cumDistMeters / 1000.0
         val pointsDurationSec = if (points.size >= 2 && points.last().timestamp > points.first().timestamp) {
             ((points.last().timestamp - points.first().timestamp) / 1000L).coerceAtLeast(0L)
         } else 0L
@@ -299,6 +303,7 @@ object PatrolStatisticsEngine {
             maxSlopeDeg = maxSlope,
             minSlopeDeg = minSlope,
             avgSlopeDeg = avgSlope,
+            hasValidAltitude = hasValidAlt,
             samples = downsampledSpeed,
             elevationSamples = smoothedElev,
             markerCount = markerCount,

@@ -10,7 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,20 +28,27 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.ui.smartgps.SmartGpsFormatAndExport
 import com.example.ui.theme.GujaratiFontFamily
-import com.example.ui.theme.HeaderDeepGreen
 import com.example.ui.theme.HeaderEnglishSansFamily
-import com.example.ui.theme.HeaderRoyalGold
-import com.example.ui.theme.HeroPillGoldBg
 import com.example.util.PatrolChartMode
 import com.example.util.PatrolChartSample
 import com.example.util.PatrolStatistics
 import com.example.util.PatrolStatisticsEngine
 import java.util.Locale
+
+private val StatsDividerColor = Color.White.copy(alpha = 0.10f)
+private val StatsLabelColor = Color.White.copy(alpha = 0.62f)
+private val StatsToggleBg = Color(0xFF212627)
+private val StatsToggleActiveText = Color(0xFF1A2322)
+private val StatsSpeedLine = Color(0xFFA7D7C5)
+private val StatsElevLine = Color(0xFF7DD3C0)
 
 @Composable
 internal fun GpsPatrolStatisticsView(
@@ -58,194 +67,382 @@ internal fun GpsPatrolStatisticsView(
 ) {
     var speedAxis by remember(defaultAxis) { mutableStateOf(defaultAxis) }
     var elevAxis by remember(defaultAxis) { mutableStateOf(defaultAxis) }
+    var fullscreenChart by remember { mutableStateOf<String?>(null) } // "SPEED" or "ELEV"
 
     val altUnit = if (useFeet) "ft" else "m"
     val vSpeedUnit = if (useFeet) "ft/s" else "m/s"
     val spdUnit = if (distanceUnit == GpsDistanceUnit.MI) "mph" else "km/h"
-    fun fmtSpd(kmh: Double): String {
+    val effectiveMoveSec = movementDurationOverrideSec ?: stats.movementDurationSeconds
+    val hasPoints = stats.pointCount > 0
+    val hasSpeedData = stats.pointCount >= 2 && stats.maxSpeedKmh > 0.05
+    val hasAltData = stats.hasValidAltitude && (stats.maxAltitudeMeters > 0.0 || stats.minAltitudeMeters > 0.0)
+
+    fun fmtTrackLen(km: Double): String {
+        if (!hasPoints) return "---"
+        return when (distanceUnit) {
+            GpsDistanceUnit.KM -> {
+                if (km < 1.0) String.format(Locale.US, "%.0f m", km * 1000.0)
+                else String.format(Locale.US, "%.2f km", km)
+            }
+            GpsDistanceUnit.MI -> String.format(Locale.US, "%.2f mi", km * 0.621371)
+        }
+    }
+
+    fun fmtSpdOrDash(kmh: Double, available: Boolean): String {
+        if (!available || kmh <= 0.0) return "---"
         val v = if (distanceUnit == GpsDistanceUnit.MI) kmh * 0.621371 else kmh
         return String.format(Locale.US, "%.1f %s", v, spdUnit)
     }
-    fun fmtAlt(m: Double): String {
+
+    fun fmtAltOrDash(m: Double, available: Boolean = hasAltData): String {
+        if (!available) return "---"
         val v = if (useFeet) PatrolStatisticsEngine.metersToFeet(m) else m
         return String.format(Locale.US, "%.0f %s", v, altUnit)
     }
-    fun fmtVSpeed(mps: Double): String {
+
+    fun fmtVSpeedOrDash(mps: Double): String {
+        if (!hasAltData || mps <= 0.0001) return "---"
         val v = if (useFeet) PatrolStatisticsEngine.metersToFeet(mps) else mps
         return String.format(Locale.US, "%.2f %s", v, vSpeedUnit)
     }
-    val effectiveMoveSec = movementDurationOverrideSec ?: stats.movementDurationSeconds
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0F1B15))
+            .background(PatrolStatsBg)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .navigationBarsPadding()
     ) {
-        // Header Summary Card
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = GpsDarkPanel,
-            border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth()
+        // Top Trip Header Row: Date & Timestamp + Point count: X | Share (<) & Download (↓)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = tripDateLabel,
+                    fontFamily = HeaderEnglishSansFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Point count: ${stats.pointCount}",
+                    style = GpsTabularStyle.copy(
+                        fontSize = 12.5.sp,
+                        color = StatsLabelColor
+                    ),
+                    maxLines = 1
+                )
+                if (tripTitle.isNotBlank()) {
                     Text(
-                        text = tripTitle.ifBlank { "GPS પેટ્રોલિંગ" },
+                        text = tripTitle,
                         fontFamily = GujaratiFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.5.sp,
-                        color = HeroPillGoldBg,
+                        fontSize = 11.5.sp,
+                        color = PatrolMintAccent.copy(alpha = 0.9f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "$tripDateLabel  •  Points: ${stats.pointCount}",
-                        style = GpsTabularStyle.copy(fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.78f))
-                    )
                 }
-                IconButton(onClick = onShare, modifier = Modifier.testTag("stats_share_btn")) {
-                    Icon(Icons.Filled.Share, contentDescription = "Share", tint = HeroPillGoldBg)
-                }
-                IconButton(onClick = onDownload, modifier = Modifier.testTag("stats_download_btn")) {
-                    Icon(Icons.Filled.Download, contentDescription = "Download", tint = Color.White)
-                }
+            }
+            IconButton(onClick = onShare, modifier = Modifier.testTag("stats_share_btn")) {
+                Icon(Icons.Filled.Share, contentDescription = "Share", tint = Color.White.copy(alpha = 0.9f))
+            }
+            IconButton(onClick = onDownload, modifier = Modifier.testTag("stats_download_btn")) {
+                Icon(Icons.Filled.Download, contentDescription = "Download", tint = Color.White.copy(alpha = 0.9f))
             }
         }
 
-        // 2-Column Speed & Distance KPI Grid
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatKpiCard("TRACK LENGTH", GpsPatrolHelpers.formatDistance(stats.trackLengthKm, distanceUnit), Modifier.weight(1f))
-                StatKpiCard("MAX SPEED", fmtSpd(stats.maxSpeedKmh), Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatKpiCard("RECORD DURATION", SmartGpsFormatAndExport.formatDuration(stats.recordDurationSeconds), Modifier.weight(1f))
-                StatKpiCard("AVERAGE SPEED", fmtSpd(stats.avgSpeedKmh), Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatKpiCard("MOVEMENT DURATION", SmartGpsFormatAndExport.formatDuration(effectiveMoveSec), Modifier.weight(1f))
-                StatKpiCard("AVERAGE SPEED MOVING", fmtSpd(stats.avgMovingSpeedKmh), Modifier.weight(1f))
-            }
-        }
+        HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
 
-        // Interactive Speed Chart
-        InteractivePatrolChartCard(
-            title = "Speed Chart (km/h)",
+        // Metrics Grid (2-Column clean hairline layout, "---" when unavailable)
+        StatsMetricRow(
+            leftLabel = "TRACK LENGTH",
+            leftValue = fmtTrackLen(stats.trackLengthKm),
+            rightLabel = "MAX SPEED",
+            rightValue = fmtSpdOrDash(stats.maxSpeedKmh, hasSpeedData)
+        )
+        HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
+        StatsMetricRow(
+            leftLabel = "RECORD DURATION",
+            leftValue = SmartGpsFormatAndExport.formatDuration(stats.recordDurationSeconds),
+            rightLabel = "AVERAGE SPEED",
+            rightValue = fmtSpdOrDash(stats.avgSpeedKmh, hasPoints && stats.avgSpeedKmh > 0.0)
+        )
+        HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
+        StatsMetricRow(
+            leftLabel = "MOVEMENT DURATION",
+            leftValue = SmartGpsFormatAndExport.formatDuration(effectiveMoveSec),
+            rightLabel = "AVERAGE SPEED MOVING",
+            rightValue = fmtSpdOrDash(stats.avgMovingSpeedKmh, hasPoints && stats.avgMovingSpeedKmh > 0.0)
+        )
+        HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
+
+        // Chart Section 1: SPEED CHART
+        StatisticsChartSection(
+            title = "SPEED CHART",
             samples = stats.samples,
             axisMode = speedAxis,
             onAxisChange = { speedAxis = it },
-            lineColor = Color(0xFF38BDF8),
-            valueUnit = "km/h",
-            valueSelector = { it.speedKmh }
+            lineColor = StatsSpeedLine,
+            valueUnit = spdUnit,
+            valueSelector = { s ->
+                if (distanceUnit == GpsDistanceUnit.MI) s.speedKmh * 0.621371 else s.speedKmh
+            },
+            distanceUnit = distanceUnit,
+            onExpand = { fullscreenChart = "SPEED" },
+            isFullscreen = false,
+            testTagPrefix = "speed"
         )
 
-        // Altitude & Vertical KPI Grid
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatKpiCard("ALTITUDE DIFFERENCE", fmtAlt(stats.altitudeDiffMeters), Modifier.weight(1f))
-                StatKpiCard("VERTICAL ASCENT", fmtAlt(stats.verticalAscentMeters), Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatKpiCard("MAX ALTITUDE", fmtAlt(stats.maxAltitudeMeters), Modifier.weight(1f))
-                StatKpiCard("VERTICAL DISTANCE", fmtAlt(stats.verticalDistanceMeters), Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatKpiCard("MIN ALTITUDE", fmtAlt(stats.minAltitudeMeters), Modifier.weight(1f))
-                StatKpiCard("VERTICAL SPEED", fmtVSpeed(stats.verticalSpeedMps), Modifier.weight(1f))
-            }
-        }
+        HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
 
-        // Interactive Elevation Chart
-        InteractivePatrolChartCard(
-            title = "Elevation Chart ($altUnit)",
+        // Elevation Metrics Grid (2-Column, "---" when unavailable)
+        StatsMetricRow(
+            leftLabel = "ALTITUDE DIFFERENCE",
+            leftValue = fmtAltOrDash(stats.altitudeDiffMeters),
+            rightLabel = "VERTICAL ASCENT",
+            rightValue = fmtAltOrDash(stats.verticalAscentMeters, hasAltData && stats.verticalAscentMeters > 0.0)
+        )
+        HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
+        StatsMetricRow(
+            leftLabel = "MAX ALTITUDE",
+            leftValue = fmtAltOrDash(stats.maxAltitudeMeters),
+            rightLabel = "VERTICAL DISTANCE",
+            rightValue = fmtAltOrDash(stats.verticalDistanceMeters, hasAltData && stats.verticalDistanceMeters > 0.0)
+        )
+        HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
+        StatsMetricRow(
+            leftLabel = "MIN ALTITUDE",
+            leftValue = fmtAltOrDash(stats.minAltitudeMeters),
+            rightLabel = "VERTICAL SPEED",
+            rightValue = fmtVSpeedOrDash(stats.verticalSpeedMps)
+        )
+        HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
+
+        // Chart Section 2: ELEVATION CHART
+        StatisticsChartSection(
+            title = "ELEVATION CHART",
             samples = stats.elevationSamples,
             axisMode = elevAxis,
             onAxisChange = { elevAxis = it },
-            lineColor = Color(0xFFEBD17E),
+            lineColor = StatsElevLine,
             valueUnit = altUnit,
-            valueSelector = { if (useFeet) PatrolStatisticsEngine.metersToFeet(it.altitudeMeters) else it.altitudeMeters }
+            valueSelector = { s ->
+                if (useFeet) PatrolStatisticsEngine.metersToFeet(s.altitudeMeters) else s.altitudeMeters
+            },
+            distanceUnit = distanceUnit,
+            onExpand = { fullscreenChart = "ELEV" },
+            isFullscreen = false,
+            testTagPrefix = "elev"
         )
 
-        // Slope Section
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = GpsDarkPanel,
-            border = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.3f)),
-            modifier = Modifier.fillMaxWidth()
+        HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
+
+        // Compact Slope Summary
+        val hasSlope = hasAltData && (stats.maxSlopeDeg != 0.0 || stats.minSlopeDeg != 0.0)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "SLOPE",
-                    style = GpsTabularStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HeroPillGoldBg)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    SlopeMiniTile("MAX SLOPE", GpsPatrolHelpers.formatSlope(stats.maxSlopeDeg, slopeUnit), Modifier.weight(1f))
-                    SlopeMiniTile("MIN SLOPE", GpsPatrolHelpers.formatSlope(stats.minSlopeDeg, slopeUnit), Modifier.weight(1f))
-                    SlopeMiniTile("AVERAGE SLOPE", GpsPatrolHelpers.formatSlope(stats.avgSlopeDeg, slopeUnit), Modifier.weight(1f))
-                }
+            Text(
+                text = "SLOPE",
+                fontFamily = HeaderEnglishSansFamily,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = StatsLabelColor
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactSlopeCell("MAX SLOPE", if (hasSlope) GpsPatrolHelpers.formatSlope(stats.maxSlopeDeg, slopeUnit) else "---", Modifier.weight(1f))
+                CompactSlopeCell("MIN SLOPE", if (hasSlope) GpsPatrolHelpers.formatSlope(stats.minSlopeDeg, slopeUnit) else "---", Modifier.weight(1f))
+                CompactSlopeCell("AVG SLOPE", if (hasSlope) GpsPatrolHelpers.formatSlope(stats.avgSlopeDeg, slopeUnit) else "---", Modifier.weight(1f))
             }
         }
 
         if (showForestPatrolStats) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = GpsDarkPanel,
-                border = BorderStroke(1.dp, Color(0xFF4ADE80).copy(alpha = 0.32f)),
-                modifier = Modifier.fillMaxWidth()
+            HorizontalDivider(color = StatsDividerColor, thickness = 1.dp)
+            val stopSec = (stats.recordDurationSeconds - effectiveMoveSec).coerceAtLeast(0L)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "વન પેટ્રોલિંગ વિગત (Forest Patrol Statistics)",
-                        fontFamily = GujaratiFontFamily,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = HeroPillGoldBg
+                Text(
+                    text = "વન પેટ્રોલિંગ વિગત",
+                    fontFamily = GujaratiFontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PatrolMintAccent
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CompactSlopeCell("ચઢાણ", fmtAltOrDash(stats.verticalAscentMeters), Modifier.weight(1f))
+                    CompactSlopeCell(
+                        "ઉતરાણ",
+                        fmtAltOrDash((stats.verticalDistanceMeters - stats.verticalAscentMeters).coerceAtLeast(0.0)),
+                        Modifier.weight(1f)
                     )
-                    val stopSec = (stats.recordDurationSeconds - effectiveMoveSec).coerceAtLeast(0L)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        SlopeMiniTile("ચઢાણ (Ascent)", fmtAlt(stats.verticalAscentMeters), Modifier.weight(1f))
-                        SlopeMiniTile("ઉતરાણ (Descent)", fmtAlt((stats.verticalDistanceMeters - stats.verticalAscentMeters).coerceAtLeast(0.0)), Modifier.weight(1f))
-                        SlopeMiniTile("રોકાણ સમય", SmartGpsFormatAndExport.formatDuration(stopSec), Modifier.weight(1f))
-                    }
+                    CompactSlopeCell("રોકાણ સમય", SmartGpsFormatAndExport.formatDuration(stopSec), Modifier.weight(1f))
                 }
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        // Bottom clearance so floating Stop/Pause/Resume FABs + GNSS bar never cover content
+        Spacer(Modifier.height(185.dp))
+    }
+
+    // Fullscreen expanded chart dialog
+    fullscreenChart?.let { kind ->
+        val isSpeed = kind == "SPEED"
+        Dialog(
+            onDismissRequest = { fullscreenChart = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                color = PatrolStatsBg,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PatrolHeaderSlate)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isSpeed) "SPEED CHART" else "ELEVATION CHART",
+                            fontFamily = HeaderEnglishSansFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            letterSpacing = 0.8.sp,
+                            color = Color.White,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 10.dp)
+                        )
+                        IconButton(onClick = { fullscreenChart = null }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
+                        }
+                    }
+                    StatisticsChartSection(
+                        title = if (isSpeed) "SPEED CHART" else "ELEVATION CHART",
+                        samples = if (isSpeed) stats.samples else stats.elevationSamples,
+                        axisMode = if (isSpeed) speedAxis else elevAxis,
+                        onAxisChange = { m -> if (isSpeed) speedAxis = m else elevAxis = m },
+                        lineColor = if (isSpeed) StatsSpeedLine else StatsElevLine,
+                        valueUnit = if (isSpeed) spdUnit else altUnit,
+                        valueSelector = if (isSpeed) {
+                            { s -> if (distanceUnit == GpsDistanceUnit.MI) s.speedKmh * 0.621371 else s.speedKmh }
+                        } else {
+                            { s -> if (useFeet) PatrolStatisticsEngine.metersToFeet(s.altitudeMeters) else s.altitudeMeters }
+                        },
+                        distanceUnit = distanceUnit,
+                        onExpand = null,
+                        isFullscreen = true,
+                        testTagPrefix = if (isSpeed) "speed_fs" else "elev_fs",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun StatKpiCard(label: String, value: String, modifier: Modifier = Modifier) {
+private fun StatsMetricRow(
+    leftLabel: String,
+    leftValue: String,
+    rightLabel: String,
+    rightValue: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+    ) {
+        StatsMetricCell(leftLabel, leftValue, Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(StatsDividerColor)
+        )
+        StatsMetricCell(rightLabel, rightValue, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatsMetricCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            fontFamily = HeaderEnglishSansFamily,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.5.sp,
+            color = StatsLabelColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = GpsTabularStyle.copy(
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (value == "---") Color.White.copy(alpha = 0.45f) else Color.White
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun CompactSlopeCell(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = GpsDarkPanel,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+        shape = RoundedCornerShape(8.dp),
+        color = StatsToggleBg,
+        border = BorderStroke(0.8.dp, StatsDividerColor),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = label,
-                fontFamily = HeaderEnglishSansFamily,
+                fontFamily = GujaratiFontFamily,
                 fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = HeroPillGoldBg.copy(alpha = 0.85f),
+                color = StatsLabelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = value,
-                style = GpsTabularStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White),
+                style = GpsTabularStyle.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (value == "---") Color.White.copy(alpha = 0.45f) else PatrolMintAccent
+                ),
                 maxLines = 1
             )
         }
@@ -253,24 +450,19 @@ private fun StatKpiCard(label: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun SlopeMiniTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(shape = RoundedCornerShape(10.dp), color = GpsDarkSurface, modifier = modifier) {
-        Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, fontFamily = HeaderEnglishSansFamily, fontSize = 9.sp, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
-            Text(value, style = GpsTabularStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = HeroPillGoldBg))
-        }
-    }
-}
-
-@Composable
-private fun InteractivePatrolChartCard(
+private fun StatisticsChartSection(
     title: String,
     samples: List<PatrolChartSample>,
     axisMode: PatrolChartMode,
     onAxisChange: (PatrolChartMode) -> Unit,
     lineColor: Color,
     valueUnit: String,
-    valueSelector: (PatrolChartSample) -> Double
+    valueSelector: (PatrolChartSample) -> Double,
+    distanceUnit: GpsDistanceUnit,
+    onExpand: (() -> Unit)?,
+    isFullscreen: Boolean,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier
 ) {
     var scrubIndex by remember(samples) { mutableStateOf<Int?>(null) }
 
@@ -278,145 +470,271 @@ private fun InteractivePatrolChartCard(
         samples.map { s ->
             when (axisMode) {
                 PatrolChartMode.DISTANCE -> s.distanceKm
-                PatrolChartMode.DURATION_S -> s.movingSec
-                PatrolChartMode.DURATION_O -> s.elapsedSec
+                PatrolChartMode.DURATION_S -> s.elapsedSec
+                PatrolChartMode.DURATION_O -> s.movingSec
             }
         }
     }
     val yValues = remember(samples, valueSelector) { samples.map(valueSelector) }
-    val minY = remember(yValues) { yValues.minOrNull() ?: 0.0 }
-    val maxY = remember(yValues) { yValues.maxOrNull() ?: 1.0 }
-    val spanY = (maxY - minY).takeIf { it > 0.01 } ?: 1.0
+    val rawMinY = remember(yValues) { yValues.minOrNull() ?: 0.0 }
+    val rawMaxY = remember(yValues) { yValues.maxOrNull() ?: 0.0 }
+    val minY = if (rawMaxY - rawMinY < 0.01) (rawMinY - 1.0).coerceAtLeast(0.0) else rawMinY
+    val maxY = if (rawMaxY - rawMinY < 0.01) rawMaxY + 1.0 else rawMaxY
+    val spanY = (maxY - minY).coerceAtLeast(0.1)
     val minX = remember(xValues) { xValues.minOrNull() ?: 0.0 }
     val maxX = remember(xValues) { xValues.maxOrNull() ?: 1.0 }
-    val spanX = (maxX - minX).takeIf { it > 0.001 } ?: 1.0
+    val spanX = (maxX - minX).takeIf { it > 0.0001 } ?: 1.0
+
+    fun fmtXTick(v: Double): String = when (axisMode) {
+        PatrolChartMode.DISTANCE -> {
+            val d = if (distanceUnit == GpsDistanceUnit.MI) v * 0.621371 else v
+            val unit = if (distanceUnit == GpsDistanceUnit.MI) "mi" else "km"
+            if (d < 1.0 && distanceUnit == GpsDistanceUnit.KM) String.format(Locale.US, "%.0fm", d * 1000.0)
+            else String.format(Locale.US, "%.2f%s", d, unit)
+        }
+        PatrolChartMode.DURATION_S, PatrolChartMode.DURATION_O -> {
+            val sec = v.toLong().coerceAtLeast(0L)
+            val m = sec / 60L
+            val s = sec % 60L
+            String.format(Locale.US, "%d:%02d", m, s)
+        }
+    }
 
     val activePt = scrubIndex?.let { samples.getOrNull(it) }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = GpsDarkPanel,
-        border = BorderStroke(1.dp, lineColor.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontFamily = HeaderEnglishSansFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                val readout = if (activePt != null) {
-                    val v = valueSelector(activePt)
-                    val xLabel = when (axisMode) {
-                        PatrolChartMode.DISTANCE -> String.format(Locale.US, "%.2f km", activePt.distanceKm)
-                        PatrolChartMode.DURATION_S -> SmartGpsFormatAndExport.formatDuration(activePt.movingSec.toLong())
-                        PatrolChartMode.DURATION_O -> SmartGpsFormatAndExport.formatDuration(activePt.elapsedSec.toLong())
-                    }
-                    String.format(Locale.US, "%.1f %s @ %s", v, valueUnit, xLabel)
-                } else {
-                    String.format(Locale.US, "Max %.1f %s", maxY, valueUnit)
-                }
-                Text(readout, style = GpsTabularStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = lineColor))
-            }
-
-            if (samples.size < 2) {
-                Box(
+        // Centered uppercase title + fullscreen expand icon on right
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = title,
+                fontFamily = HeaderEnglishSansFamily,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.0.sp,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center)
+            )
+            if (onExpand != null) {
+                IconButton(
+                    onClick = onExpand,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp),
-                    contentAlignment = Alignment.Center
+                        .align(Alignment.CenterEnd)
+                        .testTag("${testTagPrefix}_expand_btn")
                 ) {
-                    Text(
-                        text = "ગ્રાફ માટે ઓછામાં ઓછા 2 GPS પોઈન્ટ જરૂરી છે",
-                        fontFamily = GujaratiFontFamily,
-                        fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.6f)
+                    Icon(
+                        imageVector = Icons.Filled.OpenInFull,
+                        contentDescription = "Expand $title",
+                        tint = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(18.dp)
                     )
-                }
-            } else {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(145.dp)
-                        .pointerInput(samples) {
-                            detectTapGestures { offset ->
-                                val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                scrubIndex = (frac * (samples.size - 1)).toInt().coerceIn(0, samples.lastIndex)
-                            }
-                        }
-                        .pointerInput(samples) {
-                            detectHorizontalDragGestures { change, _ ->
-                                change.consume()
-                                val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                scrubIndex = (frac * (samples.size - 1)).toInt().coerceIn(0, samples.lastIndex)
-                            }
-                        }
-                ) {
-                    val padTop = 8f
-                    val padBot = 10f
-                    val h = (size.height - padTop - padBot).coerceAtLeast(10f)
-                    val w = size.width
-
-                    // Subtle horizontal grid lines
-                    for (i in 0..3) {
-                        val y = padTop + (h * i / 3f)
-                        drawLine(Color.White.copy(alpha = 0.1f), Offset(0f, y), Offset(w, y), strokeWidth = 1f)
-                    }
-
-                    val linePath = Path()
-                    val fillPath = Path()
-                    samples.indices.forEach { i ->
-                        val px = (((xValues[i] - minX) / spanX).toFloat()).coerceIn(0f, 1f) * w
-                        val py = padTop + h - (((yValues[i] - minY) / spanY).toFloat()).coerceIn(0f, 1f) * h
-                        if (i == 0) {
-                            linePath.moveTo(px, py)
-                            fillPath.moveTo(px, size.height - padBot)
-                            fillPath.lineTo(px, py)
-                        } else {
-                            linePath.lineTo(px, py)
-                            fillPath.lineTo(px, py)
-                        }
-                    }
-                    fillPath.lineTo(w, size.height - padBot)
-                    fillPath.close()
-
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.35f), Color.Transparent))
-                    )
-                    drawPath(
-                        path = linePath,
-                        color = lineColor,
-                        style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-
-                    scrubIndex?.let { idx ->
-                        val sx = (((xValues[idx] - minX) / spanX).toFloat()).coerceIn(0f, 1f) * w
-                        val sy = padTop + h - (((yValues[idx] - minY) / spanY).toFloat()).coerceIn(0f, 1f) * h
-                        drawLine(Color.White.copy(alpha = 0.5f), Offset(sx, padTop), Offset(sx, size.height - padBot), strokeWidth = 2f)
-                        drawCircle(lineColor, radius = 7f, center = Offset(sx, sy))
-                        drawCircle(Color.White, radius = 3.5f, center = Offset(sx, sy))
-                    }
                 }
             }
+        }
 
-            // X-axis switch: DISTANCE | DURATION (S) | DURATION (O)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (activePt != null) {
+            val v = valueSelector(activePt)
+            val xVal = when (axisMode) {
+                PatrolChartMode.DISTANCE -> activePt.distanceKm
+                PatrolChartMode.DURATION_S -> activePt.elapsedSec
+                PatrolChartMode.DURATION_O -> activePt.movingSec
+            }
+            Text(
+                text = "${String.format(Locale.US, "%.1f %s", v, valueUnit)}  •  ${fmtXTick(xVal)}",
+                style = GpsTabularStyle.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PatrolMintAccent
+                ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // Chart Area with Y-axis ticks + dark grid + smooth curve
+        val chartHeight = if (isFullscreen) 320.dp else 170.dp
+        if (samples.size < 2) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(chartHeight)
+                    .background(Color(0xFF252A2C), RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Need at least 2 GPS points to plot graph",
+                    fontFamily = HeaderEnglishSansFamily,
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.48f)
+                )
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(chartHeight),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Y-axis tick labels
+                    Column(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .fillMaxHeight()
+                            .padding(vertical = 2.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        for (i in 0..3) {
+                            val valAtTick = maxY - ((maxY - minY) * i / 3.0)
+                            val fmt = if (valueUnit == "m" || valueUnit == "ft") {
+                                String.format(Locale.US, "%.0f", valAtTick)
+                            } else {
+                                String.format(Locale.US, "%.1f", valAtTick)
+                            }
+                            Text(
+                                text = "$fmt",
+                                style = GpsTabularStyle.copy(fontSize = 10.sp, color = StatsLabelColor),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Canvas(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pointerInput(samples) {
+                                detectTapGestures { offset ->
+                                    val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    scrubIndex = (frac * (samples.size - 1)).toInt().coerceIn(0, samples.lastIndex)
+                                }
+                            }
+                            .pointerInput(samples) {
+                                detectHorizontalDragGestures { change, _ ->
+                                    change.consume()
+                                    val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    scrubIndex = (frac * (samples.size - 1)).toInt().coerceIn(0, samples.lastIndex)
+                                }
+                            }
+                    ) {
+                        val padTop = 8f
+                        val padBot = 8f
+                        val h = (size.height - padTop - padBot).coerceAtLeast(12f)
+                        val w = size.width
+
+                        // Horizontal & vertical dark grid lines
+                        for (i in 0..3) {
+                            val y = padTop + (h * i / 3f)
+                            drawLine(Color.White.copy(alpha = 0.09f), Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+                        }
+                        for (i in 0..3) {
+                            val x = w * i / 3f
+                            drawLine(Color.White.copy(alpha = 0.06f), Offset(x, padTop), Offset(x, padTop + h), strokeWidth = 1f)
+                        }
+
+                        val pts = samples.indices.map { i ->
+                            val px = (((xValues[i] - minX) / spanX).toFloat()).coerceIn(0f, 1f) * w
+                            val py = padTop + h - (((yValues[i] - minY) / spanY).toFloat()).coerceIn(0f, 1f) * h
+                            Offset(px, py)
+                        }
+
+                        val linePath = Path().apply {
+                            moveTo(pts.first().x, pts.first().y)
+                            for (i in 1 until pts.size) {
+                                val prev = pts[i - 1]
+                                val cur = pts[i]
+                                val cx = (prev.x + cur.x) / 2f
+                                cubicTo(cx, prev.y, cx, cur.y, cur.x, cur.y)
+                            }
+                        }
+                        val fillPath = Path().apply {
+                            addPath(linePath)
+                            lineTo(pts.last().x, padTop + h)
+                            lineTo(pts.first().x, padTop + h)
+                            close()
+                        }
+
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(lineColor.copy(alpha = 0.30f), Color.Transparent),
+                                startY = padTop,
+                                endY = padTop + h
+                            )
+                        )
+                        drawPath(
+                            path = linePath,
+                            color = lineColor,
+                            style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+
+                        scrubIndex?.let { idx ->
+                            val p = pts.getOrNull(idx) ?: return@let
+                            drawLine(Color.White.copy(alpha = 0.5f), Offset(p.x, padTop), Offset(p.x, padTop + h), strokeWidth = 1.6f)
+                            drawCircle(lineColor, radius = 7f, center = p)
+                            drawCircle(PatrolStatsBg, radius = 3.2f, center = p)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                // X-axis tick labels + unit indicator
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 52.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(fmtXTick(minX), style = GpsTabularStyle.copy(fontSize = 10.sp, color = StatsLabelColor))
+                    Text(fmtXTick((minX + maxX) / 2.0), style = GpsTabularStyle.copy(fontSize = 10.sp, color = StatsLabelColor))
+                    Text(fmtXTick(maxX), style = GpsTabularStyle.copy(fontSize = 10.sp, color = StatsLabelColor))
+                }
+                Text(
+                    text = "Y: $valueUnit",
+                    style = GpsTabularStyle.copy(fontSize = 9.5.sp, color = StatsLabelColor.copy(alpha = 0.7f)),
+                    modifier = Modifier.padding(start = 52.dp, top = 2.dp)
+                )
+            }
+        }
+
+        // 3-Way Segmented Toggle Bar: DISTANCE | DURATION (S) | DURATION (O)
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = StatsToggleBg,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 PatrolChartMode.entries.forEach { mode ->
                     val sel = axisMode == mode
                     Surface(
                         onClick = { onAxisChange(mode) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (sel) HeaderRoyalGold else GpsDarkSurface,
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (sel) PatrolMintAccent else Color.Transparent,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 42.dp)
+                            .testTag("${testTagPrefix}_axis_${mode.name.lowercase()}")
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                             Text(
                                 text = mode.labelEn,
                                 fontFamily = HeaderEnglishSansFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (sel) HeaderDeepGreen else Color.White.copy(alpha = 0.8f),
-                                maxLines = 1
+                                fontSize = 10.5.sp,
+                                fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (sel) StatsToggleActiveText else Color.White.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

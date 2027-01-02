@@ -41,11 +41,15 @@ import java.util.Date
 import java.util.Locale
 
 internal val PatrolForestGreen = Color(0xFF143627)
+internal val PatrolHeaderSlate = Color(0xFF2C4E49)
+internal val PatrolStatsBg = Color(0xFF2B3032)
+internal val PatrolStatsBarBg = Color(0xFF222728)
+internal val PatrolMintAccent = Color(0xFFA7D7C5)
 internal val PatrolHeritageGold = Color(0xFFB58D31)
-internal val GpsDarkPanel = Color(0xFF13261E)
-internal val GpsDarkSurface = Color(0xFF1E2421)
-internal val GpsDropdownBg = Color(0xFF0F241B)
-internal val GpsDropdownBorder = BorderStroke(1.dp, HeaderRoyalGold.copy(alpha = 0.6f))
+internal val GpsDarkPanel = Color(0xFF23282A)
+internal val GpsDarkSurface = Color(0xFF2B3032)
+internal val GpsDropdownBg = Color(0xFF1E2425)
+internal val GpsDropdownBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
 internal val GpsDropdownShape = RoundedCornerShape(12.dp)
 internal val GpsRecordRed = Color(0xFFE53935)
 internal val GpsSaveGreen = Color(0xFF16A34A)
@@ -151,38 +155,79 @@ internal fun GpsRightControlsColumn(
         GpsCircularMapButton(
             icon = Icons.Filled.MyLocation,
             contentDescription = "My Location",
-            tint = PatrolHeritageGold,
-            borderColor = PatrolHeritageGold,
+            tint = PatrolMintAccent,
+            borderColor = PatrolMintAccent.copy(alpha = 0.75f),
             tag = "gps_my_location_btn",
             onClick = onMyLocation
         )
+    }
+}
+
+/**
+ * Floating bottom-right recording controls shared across BOTH MAP and STATISTICS:
+ * - Dark circle Stop (red ■) button when tracking/paused
+ * - Larger red circle Start / Pause / Resume (▶ / ⏸) button
+ */
+@Composable
+internal fun GpsRecordingActionFabs(
+    isTracking: Boolean,
+    isPaused: Boolean,
+    onRecordOrPause: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         if (isTracking) {
-            GpsCircularMapButton(
-                icon = Icons.Filled.Stop,
-                contentDescription = "Stop Recording",
-                tint = Color(0xFFFCA5A5),
-                containerColor = PatrolForestGreen.copy(alpha = 0.85f),
-                borderColor = Color(0xFFEF4444).copy(alpha = 0.75f),
-                tag = "gps_patrol_stop_fab",
-                onClick = onStop
-            )
+            Surface(
+                onClick = onStop,
+                shape = CircleShape,
+                color = Color(0xFF1D2223),
+                border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.22f)),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("gps_patrol_stop_fab")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.Stop,
+                        contentDescription = "Stop Recording",
+                        tint = GpsRecordRed,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
         }
-        GpsCircularMapButton(
-            icon = when {
-                !isTracking || isPaused -> Icons.Filled.PlayArrow
-                else -> Icons.Filled.Pause
-            },
-            contentDescription = when {
-                !isTracking -> "Start Track Recording"
-                isPaused -> "Resume Recording"
-                else -> "Pause Recording"
-            },
-            tint = Color.White,
-            containerColor = if (isTracking && !isPaused) PatrolHeritageGold.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.50f),
-            borderColor = if (isTracking && !isPaused) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.16f),
-            tag = "gps_patrol_record_fab",
-            onClick = onRecordOrPause
-        )
+        Surface(
+            onClick = onRecordOrPause,
+            shape = CircleShape,
+            color = GpsRecordRed,
+            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.30f)),
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .size(58.dp)
+                .testTag("gps_patrol_record_fab")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = when {
+                        !isTracking || isPaused -> Icons.Filled.PlayArrow
+                        else -> Icons.Filled.Pause
+                    },
+                    contentDescription = when {
+                        !isTracking -> "Start Track Recording"
+                        isPaused -> "Resume Recording"
+                        else -> "Pause Recording"
+                    },
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        }
     }
 }
 
@@ -219,25 +264,29 @@ internal fun GpsCompactStatusBar(
     val gnssText = if (satVis > 0) "GNSS $satUsed/$satVis" else "GNSS --/--"
     val accText = if (accuracyMeters != null && accuracyMeters > 0f) "±${accuracyMeters.toInt()} m" else "±-- m"
 
+    val altDisplay = if (liveAlt != null && !liveAlt.isNaN() && liveAlt != 0.0) {
+        GpsPatrolHelpers.formatAltitude(liveAlt, altitudeUnit)
+    } else "---"
+
     Surface(
-        color = PatrolForestGreen.copy(alpha = 0.85f),
-        shadowElevation = 6.dp,
+        color = PatrolStatsBarBg.copy(alpha = 0.96f),
+        shadowElevation = 8.dp,
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .testTag("gps_compact_status_bar")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.6.dp)
-            // Geo-Tracker translucent status row: ^  0.0 km/h  [GNSS 28/69 | ±5 m]
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.8.dp)
+            // Dark Telemetry Row: ^ | 0 km/h | GNSS XX/YY | ±X m | 00:00:00 | X m
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 50.dp)
                     .clickable(onClick = onToggleExpand)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = if (expanded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
@@ -246,9 +295,9 @@ internal fun GpsCompactStatusBar(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = String.format(Locale.US, "%.1f km/h", speedKmh.coerceAtLeast(0.0)),
+                    text = String.format(Locale.US, "%.0f km/h", speedKmh.coerceAtLeast(0.0)),
                     style = GpsTabularStyle.copy(
-                        fontSize = 14.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     ),
@@ -256,32 +305,40 @@ internal fun GpsCompactStatusBar(
                 )
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                    color = Color.White.copy(alpha = 0.09f),
+                    border = BorderStroke(0.9.dp, PatrolMintAccent.copy(alpha = 0.40f))
                 ) {
                     Text(
                         text = "$gnssText | $accText",
                         style = GpsTabularStyle.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PatrolMintAccent
                         ),
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                if (isTracking) {
-                    Text(
-                        text = SmartGpsFormatAndExport.formatDuration(elapsedSeconds),
-                        style = GpsTabularStyle.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PatrolHeritageGold
-                        ),
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = SmartGpsFormatAndExport.formatDuration(elapsedSeconds),
+                    style = GpsTabularStyle.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isTracking) PatrolMintAccent else Color.White.copy(alpha = 0.85f)
+                    ),
+                    maxLines = 1
+                )
+                Text(
+                    text = altDisplay,
+                    style = GpsTabularStyle.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.82f)
+                    ),
+                    maxLines = 1
+                )
             }
 
             AnimatedVisibility(visible = expanded) {

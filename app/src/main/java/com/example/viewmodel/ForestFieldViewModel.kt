@@ -1799,18 +1799,8 @@ class ForestFieldViewModel(
             bearing = coord.bearingDegrees
         )
 
-        // GPS Drift Filter: exclude jumping points (>25m accuracy) from distance/charts
-        if (prevSmart != null && (coord.accuracyMeters > 25f || !SmartPatrolEngine.shouldAcceptSample(prevSmart, candidate, current.lowPowerMode))) {
-            _activePatrol.value = current.copy(
-                lastAccuracyMeters = coord.accuracyMeters,
-                currentSpeedKmh = effectiveSpeedKmh,
-                currentAltitudeMeters = effectiveAlt,
-                currentBearingDegrees = coord.bearingDegrees,
-                lastCoordinate = coord
-            )
-            return
-        }
-        if (prevSmart == null && coord.accuracyMeters > SmartPatrolEngine.MAX_ACCEPTABLE_ACCURACY_METERS) {
+        // Relaxed forest accuracy filter: always save first valid point, accept up to 150m (discard only wild jumps)
+        if (!SmartPatrolEngine.shouldAcceptSample(prevSmart, candidate, current.lowPowerMode)) {
             _activePatrol.value = current.copy(
                 lastAccuracyMeters = coord.accuracyMeters,
                 currentSpeedKmh = effectiveSpeedKmh,

@@ -1,6 +1,6 @@
 package com.example.ui.vansampark
 
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,7 +11,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +34,13 @@ import com.example.data.preferences.OfficerSession
 import com.example.data.vansampark.*
 import com.example.ui.theme.NotoSansGujaratiFontFamily
 import kotlinx.coroutines.launch
+
+private val WaListDivider = Color(0xFFECEFEF)
+private val WaNameDark = Color(0xFF111B21)
+private val WaSubtitleGray = Color(0xFF667781)
+private val WaOnlineGreen = Color(0xFF25D366)
+private val WaUnreadGreen = Color(0xFF1B8A5A)
+private val WaAvatarBg = Color(0xFFE7F2EC)
 
 @Composable
 fun VanSamparkHubScreen(
@@ -52,18 +62,20 @@ fun VanSamparkHubScreen(
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showCreateGroup by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var selectedRoom by remember { mutableStateOf<ChatRoom?>(null) }
     var quickCallTarget by remember { mutableStateOf<Pair<VanSamparkStaff, Boolean>?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(currentUserId, currentName) {
+    LaunchedEffect(currentUserId, currentName, refreshTick) {
         VanSamparkRepository.ensureOfficialGroupExists(context, currentUserId, currentName)
     }
 
-    val rooms by remember(currentUserId) {
+    val rooms by remember(currentUserId, refreshTick) {
         VanSamparkRepository.observeRooms(context, currentUserId)
     }.collectAsStateWithLifecycle(initialValue = VanSamparkRepository.loadCachedRooms(context))
 
-    val fsUsers by remember {
+    val fsUsers by remember(refreshTick) {
         VanSamparkRepository.observeUsers(context)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
@@ -71,7 +83,7 @@ fun VanSamparkHubScreen(
         VanSamparkRepository.mergeStaffDirectory(fsUsers, accessUsers, employees, currentUserId)
     }
 
-    // If a chat room is open, show the real-time chat screen
+    // If a chat room is open, show the real-time WhatsApp-style chat screen
     selectedRoom?.let { activeRoom ->
         val peer = remember(activeRoom, staffList, currentUserId) {
             val pid = activeRoom.peerUid(currentUserId)
@@ -83,12 +95,20 @@ fun VanSamparkHubScreen(
             currentName = currentName,
             currentPhone = currentPhone,
             peerStaff = peer,
-            onBack = { selectedRoom = null },
+            onBack = {
+                selectedRoom = null
+                refreshTick += 1
+            },
             onOpenGpsCamera = onOpenGpsCamera,
             onStartInAppCall = onStartInAppCall,
             onShowMessage = onShowMessage
         )
         return
+    }
+
+    BackHandler(enabled = showSearch) {
+        showSearch = false
+        searchQuery = ""
     }
 
     val filteredRooms = remember(rooms, searchQuery, currentUserId) {
@@ -104,42 +124,57 @@ fun VanSamparkHubScreen(
         if (q.isBlank()) staffList else staffList.filter {
             it.displayName.lowercase().contains(q) ||
                 it.rank.lowercase().contains(q) ||
-                it.beat.lowercase().contains(q)
+                it.beat.lowercase().contains(q) ||
+                it.phone.contains(q)
+        }
+    }
+
+    val openDirectChat: (VanSamparkStaff) -> Unit = { staff ->
+        scope.launch {
+            selectedRoom = VanSamparkRepository.getOrCreateDirectRoom(
+                context = context,
+                currentUid = currentUserId,
+                currentName = currentName,
+                peer = staff
+            )
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(VsAlabaster)
+            .background(Color.White)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Unified #3E7A5D Header with 2dp #B58D31 bottom accent line
-            Surface(color = VsLightGreen, shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+            // Deep Dark Forest Green (#143627) Header + WhatsApp Tab Strip + 2dp Gold Border (#B58D31)
+            Surface(
+                color = VsDeepGreen,
+                shadowElevation = 3.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .clickable(onClick = onBack)
-                                .testTag("van_sampark_back_btn")
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("van_sampark_back_btn")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "પાછા જાઓ", tint = Color.White, modifier = Modifier.size(22.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "પાછા જાઓ",
+                                tint = Color.White
+                            )
                         }
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(2.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "વન સંપર્ક",
                                 fontFamily = NotoSansGujaratiFontFamily,
-                                fontSize = 17.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 1,
@@ -150,13 +185,16 @@ fun VanSamparkHubScreen(
                                 fontFamily = NotoSansGujaratiFontFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xFFF0EAD6),
+                                color = Color(0xFFEBE4D0),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         IconButton(
-                            onClick = { showSearch = !showSearch; if (!showSearch) searchQuery = "" },
+                            onClick = {
+                                showSearch = !showSearch
+                                if (!showSearch) searchQuery = ""
+                            },
                             modifier = Modifier.testTag("vs_search_toggle_btn")
                         ) {
                             Icon(
@@ -169,102 +207,222 @@ fun VanSamparkHubScreen(
                             onClick = { showCreateGroup = true },
                             modifier = Modifier.testTag("vs_header_new_group_btn")
                         ) {
-                            Icon(Icons.Filled.GroupAdd, contentDescription = "નવું ગ્રુપ", tint = Color.White)
+                            Icon(
+                                imageVector = Icons.Filled.GroupAdd,
+                                contentDescription = "નવું ગ્રુપ",
+                                tint = Color.White
+                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { showOverflowMenu = true },
+                                modifier = Modifier.testTag("vs_header_menu_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.MoreVert,
+                                    contentDescription = "વધુ વિકલ્પો",
+                                    tint = Color.White
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "નવું ઓફિશિયલ ગ્રુપ",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontSize = 14.sp
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.GroupAdd, contentDescription = null, tint = VsDeepGreen)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showCreateGroup = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "સ્ટાફ શોધો",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontSize = 14.sp
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.PersonSearch, contentDescription = null, tint = VsDeepGreen)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        activeTab = 1
+                                        showSearch = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "ચેટ્સ રિફ્રેશ કરો",
+                                            fontFamily = NotoSansGujaratiFontFamily,
+                                            fontSize = 14.sp
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Refresh, contentDescription = null, tint = VsDeepGreen)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        refreshTick += 1
+                                        onShowMessage("ચેટ અને સ્ટાફ યાદી રિફ્રેશ થઈ.")
+                                    }
+                                )
+                            }
                         }
                     }
+
+                    // Flush WhatsApp-style Tabs Strip: ચેટ્સ (N) | સ્ટાફ / કોલ (N)
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        WhatsAppHeaderTab(
+                            label = "ચેટ્સ (${rooms.size})",
+                            selected = activeTab == 0,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("vs_tab_chats"),
+                            onClick = { activeTab = 0 }
+                        )
+                        WhatsAppHeaderTab(
+                            label = "સ્ટાફ / કોલ (${staffList.size})",
+                            selected = activeTab == 1,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("vs_tab_staff"),
+                            onClick = { activeTab = 1 }
+                        )
+                    }
+                    // Crisp 2dp Heritage Gold accent line below header + tab strip
                     HorizontalDivider(thickness = 2.dp, color = VsGold)
                 }
             }
 
             if (showSearch) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("ચેટ અથવા સ્ટાફ શોધો...", fontFamily = NotoSansGujaratiFontFamily, fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = VsLightGreen) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = VsLightGreen,
-                        unfocusedBorderColor = VsBorder,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                )
+                Surface(color = Color.White, modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = if (activeTab == 0) "ચેટ અથવા ગ્રુપ શોધો..." else "નામ, હોદ્દો અથવા બીટ શોધો...",
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontSize = 13.5.sp,
+                                    color = WaSubtitleGray
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Search, contentDescription = null, tint = VsDeepGreen)
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotBlank()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Filled.Clear, contentDescription = "સાફ કરો", tint = WaSubtitleGray)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = VsDeepGreen,
+                                unfocusedBorderColor = WaListDivider,
+                                focusedContainerColor = Color(0xFFF4F6F6),
+                                unfocusedContainerColor = Color(0xFFF4F6F6)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("vs_search_input")
+                        )
+                        HorizontalDivider(thickness = 0.8.dp, color = WaListDivider)
+                    }
+                }
             }
 
-            // Segmented Dual Tabs (ચેટ્સ | સ્ટાફ / કોલ)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White)
-                    .border(1.dp, VsBorder, RoundedCornerShape(12.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                VsSegmentTab(
-                    label = "ચેટ્સ (${rooms.size})",
-                    selected = activeTab == 0,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("vs_tab_chats"),
-                    onClick = { activeTab = 0 }
-                )
-                VsSegmentTab(
-                    label = "સ્ટાફ / કોલ (${staffList.size})",
-                    selected = activeTab == 1,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("vs_tab_staff"),
-                    onClick = { activeTab = 1 }
-                )
-            }
-
+            // Pure white continuous WhatsApp-style list
             if (activeTab == 0) {
-                // Tab 1: Chats & Groups
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 84.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .fillMaxWidth()
+                        .background(Color.White),
+                    contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
-                    items(filteredRooms, key = { it.id }) { room ->
-                        ChatRoomListRow(
-                            room = room,
-                            currentUid = currentUserId,
-                            onClick = { selectedRoom = room }
-                        )
+                    if (filteredRooms.isEmpty()) {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 48.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Forum,
+                                    contentDescription = null,
+                                    tint = WaSubtitleGray.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = if (searchQuery.isBlank()) "હજી કોઈ ચેટ નથી. નવી ચેટ શરૂ કરવા નીચે + બટન દબાવો." else "આ શોધ માટે કોઈ ચેટ મળી નથી.",
+                                    fontFamily = NotoSansGujaratiFontFamily,
+                                    fontSize = 13.5.sp,
+                                    color = WaSubtitleGray,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        items(filteredRooms, key = { it.id }) { room ->
+                            val peer = if (room.isGroup) null else {
+                                val pid = room.peerUid(currentUserId)
+                                staffList.firstOrNull { it.uid == pid }
+                            }
+                            ChatRoomListRow(
+                                room = room,
+                                currentUid = currentUserId,
+                                isPeerOnline = peer?.isOnline == true,
+                                onClick = { selectedRoom = room }
+                            )
+                            HorizontalDivider(
+                                thickness = 0.8.dp,
+                                color = WaListDivider,
+                                modifier = Modifier.padding(start = 76.dp, end = 14.dp)
+                            )
+                        }
                     }
                 }
             } else {
-                // Tab 2: Staff Directory & Quick Call
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .fillMaxWidth()
+                        .background(Color.White),
+                    contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
                     if (filteredStaff.isEmpty()) {
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color.White,
-                                border = BorderStroke(1.dp, VsBorder),
-                                modifier = Modifier.fillMaxWidth()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 48.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "હાલ કોઈ સ્ટાફ સભ્ય ઉપલબ્ધ નથી.",
                                     fontFamily = NotoSansGujaratiFontFamily,
-                                    fontSize = 13.5.sp,
-                                    color = VsMuted,
-                                    modifier = Modifier.padding(20.dp)
+                                    fontSize = 14.sp,
+                                    color = WaSubtitleGray,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -272,15 +430,14 @@ fun VanSamparkHubScreen(
                         items(filteredStaff, key = { it.uid }) { staff ->
                             StaffDirectoryRow(
                                 staff = staff,
-                                onMessage = {
-                                    scope.launch {
-                                        selectedRoom = VanSamparkRepository.getOrCreateDirectRoom(
-                                            context, currentUserId, currentName, staff
-                                        )
-                                    }
-                                },
+                                onMessage = { openDirectChat(staff) },
                                 onAudioCall = { quickCallTarget = staff to false },
                                 onVideoCall = { quickCallTarget = staff to true }
+                            )
+                            HorizontalDivider(
+                                thickness = 0.8.dp,
+                                color = WaListDivider,
+                                modifier = Modifier.padding(start = 76.dp, end = 14.dp)
                             )
                         }
                     }
@@ -288,18 +445,29 @@ fun VanSamparkHubScreen(
             }
         }
 
-        // Floating "+ નવું ગ્રુપ બનાવો" button on Chats tab
-        if (activeTab == 0) {
-            ExtendedFloatingActionButton(
-                onClick = { showCreateGroup = true },
-                containerColor = VsDeepGreen,
-                contentColor = Color.White,
-                icon = { Icon(Icons.Filled.GroupAdd, contentDescription = null) },
-                text = { Text("નવું ગ્રુપ બનાવો", fontFamily = NotoSansGujaratiFontFamily, fontWeight = FontWeight.Bold) },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-                    .testTag("vs_fab_new_group")
+        // Circular Deep Forest Green (#143627) WhatsApp FAB
+        FloatingActionButton(
+            onClick = {
+                if (activeTab == 0) {
+                    activeTab = 1
+                } else {
+                    showCreateGroup = true
+                }
+            },
+            shape = CircleShape,
+            containerColor = VsDeepGreen,
+            contentColor = Color.White,
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 18.dp)
+                .size(56.dp)
+                .testTag(if (activeTab == 0) "vs_fab_new_chat" else "vs_fab_new_group")
+        ) {
+            Icon(
+                imageVector = if (activeTab == 0) Icons.AutoMirrored.Outlined.Chat else Icons.Filled.GroupAdd,
+                contentDescription = if (activeTab == 0) "નવી ચેટ" else "નવું ગ્રુપ બનાવો",
+                modifier = Modifier.size(25.dp)
             )
         }
     }
@@ -354,30 +522,36 @@ fun VanSamparkHubScreen(
 }
 
 @Composable
-private fun VsSegmentTab(
+private fun WhatsAppHeaderTab(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(9.dp),
-        color = if (selected) VsDeepGreen else Color.Transparent,
+    Column(
         modifier = modifier
-            .heightIn(min = 44.dp)
-            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
-            Text(
-                text = label,
-                fontFamily = NotoSansGujaratiFontFamily,
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (selected) Color.White else VsDeepGreen,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = label,
+            fontFamily = NotoSansGujaratiFontFamily,
+            fontSize = 13.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(if (selected) Color.White else Color.Transparent)
+        )
     }
 }
 
@@ -385,80 +559,111 @@ private fun VsSegmentTab(
 private fun ChatRoomListRow(
     room: ChatRoom,
     currentUid: String,
+    isPeerOnline: Boolean,
     onClick: () -> Unit
 ) {
     val title = room.displayTitle(currentUid)
     val unread = room.unreadFor(currentUid)
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, VsBorder),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(Color.White)
             .clickable(onClick = onClick)
-            .testTag("vs_room_row_${room.id}")
+            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .testTag("vs_room_row_${room.id}"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Box(modifier = Modifier.size(48.dp)) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(if (room.isGroup) VsDeepGreen else VsLightGreen.copy(alpha = 0.16f))
-                    .border(1.dp, if (room.isGroup) VsGold else VsLightGreen.copy(alpha = 0.35f), CircleShape)
+                    .background(if (room.isGroup) VsDeepGreen else WaAvatarBg)
+                    .border(
+                        width = if (room.isGroup) 1.dp else 0.5.dp,
+                        color = if (room.isGroup) VsGold else WaListDivider,
+                        shape = CircleShape
+                    )
             ) {
                 Text(
                     text = if (room.isGroup) room.iconEmoji else (title.firstOrNull()?.uppercase() ?: "વ"),
-                    fontSize = if (room.isGroup) 20.sp else 18.sp,
+                    fontSize = if (room.isGroup) 21.sp else 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (room.isGroup) Color.White else VsDeepGreen
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            if (!room.isGroup && isPeerOnline) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(13.dp)
+                        .clip(CircleShape)
+                        .background(WaOnlineGreen)
+                        .border(2.dp, Color.White, CircleShape)
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Text(
                     text = title,
                     fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = VsDeepGreen,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = WaNameDark,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.height(2.dp))
+                if (room.lastMessageTimeMillis > 0L) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = VanSamparkTimeFormat.formatHHmm(room.lastMessageTimeMillis),
+                        fontSize = 11.5.sp,
+                        color = if (unread > 0) WaUnreadGreen else WaSubtitleGray,
+                        fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(Modifier.height(3.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Text(
                     text = room.lastMessage.ifBlank { "નવો સંદેશ મોકલો..." },
                     fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 12.sp,
-                    color = VsMuted,
+                    fontSize = 13.sp,
+                    color = WaSubtitleGray,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (room.lastMessageTimeMillis > 0L) {
-                    Text(
-                        text = VanSamparkTimeFormat.formatHHmm(room.lastMessageTimeMillis),
-                        fontSize = 11.sp,
-                        color = if (unread > 0) VsLightGreen else VsMuted,
-                        fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal
-                    )
-                }
                 if (unread > 0) {
-                    Surface(shape = CircleShape, color = VsCallRed) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = 20.dp)
+                            .widthIn(min = 20.dp)
+                            .clip(CircleShape)
+                            .background(WaUnreadGreen)
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
                         Text(
                             text = if (unread > 99) "99+" else unread.toString(),
-                            fontSize = 10.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            color = Color.White
                         )
                     }
                 }
@@ -474,79 +679,93 @@ private fun StaffDirectoryRow(
     onAudioCall: () -> Unit,
     onVideoCall: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, VsBorder),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("vs_staff_row_${staff.uid}")
+            .background(Color.White)
+            .clickable(onClick = onMessage)
+            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+            .testTag("vs_staff_row_${staff.uid}"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(modifier = Modifier.size(44.dp)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(VsLightGreen.copy(alpha = 0.14f))
-                ) {
-                    Text(
-                        text = staff.displayName.firstOrNull()?.uppercase() ?: "વ",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = VsDeepGreen
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(if (staff.isOnline) Color(0xFF16A34A) else Color(0xFF9CA3AF))
-                        .border(2.dp, Color.White, CircleShape)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+        Box(modifier = Modifier.size(48.dp)) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(WaAvatarBg)
+                    .border(0.5.dp, WaListDivider, CircleShape)
+            ) {
                 Text(
-                    text = staff.displayName,
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 14.sp,
+                    text = staff.displayName.firstOrNull()?.uppercase() ?: "વ",
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = VsDeepGreen,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${staff.rank} • ${staff.beat}",
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 11.5.sp,
-                    color = VsMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = VanSamparkTimeFormat.formatLastSeen(staff.lastSeenMillis, staff.isOnline),
-                    fontFamily = NotoSansGujaratiFontFamily,
-                    fontSize = 10.5.sp,
-                    color = if (staff.isOnline) Color(0xFF15803D) else VsMuted
+                    color = VsDeepGreen
                 )
             }
-            IconButton(onClick = onMessage) {
-                Icon(Icons.Filled.Chat, contentDescription = "મેસેજ", tint = VsDeepGreen, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = onAudioCall) {
-                Icon(Icons.Filled.Call, contentDescription = "ઓડિયો કોલ", tint = VsLightGreen, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = onVideoCall) {
-                Icon(Icons.Filled.Videocam, contentDescription = "વીડિયો કોલ", tint = VsGold, modifier = Modifier.size(20.dp))
-            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(13.dp)
+                    .clip(CircleShape)
+                    .background(if (staff.isOnline) WaOnlineGreen else Color(0xFFB4BCC2))
+                    .border(2.dp, Color.White, CircleShape)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = staff.displayName,
+                fontFamily = NotoSansGujaratiFontFamily,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = WaNameDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "${staff.rank} • ${staff.beat}",
+                fontFamily = NotoSansGujaratiFontFamily,
+                fontSize = 13.sp,
+                color = if (staff.isOnline) WaUnreadGreen else WaSubtitleGray,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(
+            onClick = onMessage,
+            modifier = Modifier.testTag("vs_staff_chat_${staff.uid}")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.Chat,
+                contentDescription = "પર્સનલ ચેટ",
+                tint = VsDeepGreen,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = onAudioCall,
+            modifier = Modifier.testTag("vs_staff_call_${staff.uid}")
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Call,
+                contentDescription = "ઓડિયો કોલ",
+                tint = VsLightGreen,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = onVideoCall,
+            modifier = Modifier.testTag("vs_staff_video_${staff.uid}")
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Videocam,
+                contentDescription = "વીડિયો કોલ",
+                tint = VsGold,
+                modifier = Modifier.size(21.dp)
+            )
         }
     }
 }

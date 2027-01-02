@@ -278,7 +278,7 @@ fun GpsPatrolScreen(
             else -> 5_000L
         }
         val effectiveMinDist = when {
-            activePatrol.isTracking -> minOf(advancedSettings.recordProfile.minDistM, 3f)
+            activePatrol.isTracking -> 0f
             advancedSettings.gpsPowerMode == GpsPowerAutoMode.ACTIVE_HIGH_ACCURACY -> 3f
             advancedSettings.gpsPowerMode == GpsPowerAutoMode.POWER_SAVER_PASSIVE -> 30f
             else -> 10f
@@ -313,15 +313,19 @@ fun GpsPatrolScreen(
             liveAcc = coord.accuracyMeters.takeIf { it > 0f }
             liveSpeedKmh = calcSpeed.coerceAtLeast(0.0)
 
-            // Save every valid GPS fix directly into active trip buffer (distance >= 3m OR timeDiff >= 3s; accuracy <= 25m)
-            if (activePatrol.isTracking && !activePatrol.isPaused) {
-                val accOk = coord.accuracyMeters <= 0f || coord.accuracyMeters <= 25f || prev == null
+            // Relaxed forest accuracy filter: always save first valid point, accept up to accuracy <= 150 m (discard only wild impossible jumps)
+            if (activePatrol.isTracking && !activePatrol.isPaused && coord.latitude != 0.0 && coord.longitude != 0.0) {
+                val accOk = prev == null || coord.accuracyMeters <= 0f || coord.accuracyMeters <= 150f
                 if (accOk) {
-                    val shouldAdd = if (prev == null) true else {
-                        val distM = SmartGpsFormatAndExport.haversineMeters(prev.lat, prev.lng, coord.latitude, coord.longitude)
-                        val dtMs = (adjustedTs - prev.timestamp).coerceAtLeast(0L)
-                        distM >= 3.0 || dtMs >= 3_000L
-                    }
+                    val distM = if (prev != null) {
+                        SmartGpsFormatAndExport.haversineMeters(prev.lat, prev.lng, coord.latitude, coord.longitude)
+                    } else 0.0
+                    val dtMs = if (prev != null) (adjustedTs - prev.timestamp).coerceAtLeast(0L) else 0L
+                    val isWildJump = prev != null && (
+                        (distM > 500.0 && dtMs < 3_000L) ||
+                            (dtMs >= 1_000L && (distM / (dtMs / 1000.0)) * 3.6 > 180.0 && distM > 120.0)
+                        )
+                    val shouldAdd = prev == null || (!isWildJump && (distM >= 2.5 || dtMs >= 2_500L))
                     if (shouldAdd) {
                         val newPt = GpsRecordedPoint(
                             lat = coord.latitude,
@@ -335,18 +339,16 @@ fun GpsPatrolScreen(
                         val updatedList = localRecordedPoints + newPt
                         localRecordedPoints = updatedList
                         if (sessionStartedAtMs == 0L) sessionStartedAtMs = adjustedTs
-                        // Auto-save every 5 points
-                        if (updatedList.size == 1 || updatedList.size % 5 == 0) {
-                            GpsPatrolLocalStore.saveActiveTripDraft(
-                                context,
-                                GpsActiveTripDraft(
-                                    beat = activePatrol.beat.ifBlank { beatName.ifBlank { "દુબડી બીટ" } },
-                                    startedAtMs = sessionStartedAtMs,
-                                    points = updatedList,
-                                    updatedAtMs = System.currentTimeMillis()
-                                )
+                        // Persist every point to local draft so Points & route survive crash/reopen
+                        GpsPatrolLocalStore.saveActiveTripDraft(
+                            context,
+                            GpsActiveTripDraft(
+                                beat = activePatrol.beat.ifBlank { beatName.ifBlank { "દુબડી બીટ" } },
+                                startedAtMs = sessionStartedAtMs,
+                                points = updatedList,
+                                updatedAtMs = System.currentTimeMillis()
                             )
-                        }
+                        )
                     }
                 }
             }
@@ -377,7 +379,7 @@ fun GpsPatrolScreen(
 
     LaunchedEffect(mapReady, liveLat, liveLng, followLocation) {
         if (mapReady && liveLat != null && liveLng != null && followLocation && overlayTrip == null && activeGuide == null) {
-            mapController.flyTo(liveLat!!, liveLng!!, 20)
+            mapController.flyTo(liveLat!!, liveLng!!, 17)
         }
     }
 
@@ -488,9 +490,36 @@ fun GpsPatrolScreen(
         GpsPatrolHelpers.computeMovementDurationSeconds(statsPoints).takeIf { statsPoints.size >= 2 }
     }
     val statsTitle = statsTrip?.let { tripMetaMap[it.id]?.customName?.ifBlank { it.beat } ?: it.beat }
-        ?: "ચાલુ GPS પેટ્રોલિંગ • $effectiveBeat"
-    val statsDateLabel = statsTrip?.let { "${it.date} ${it.startTime}" }
-        ?: SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
+        ?: if (activePatrol.isTracking) "Active GPS Patrol • $effectiveBeat" else effectiveBeat
+    val statsDateLabel = remember(statsTrip, statsPoints.firstOrNull()?.timestampMs, sessionStartedAtMs) {
+        val ts = when {
+            statsTrip != null -> statsPoints.firstOrNull()?.timestampMs?.takeIf { it > 0L }
+            sessionStartedAtMs > 0L -> sessionStartedAtMs
+            statsPoints.isNotEmpty() -> statsPoints.first().timestampMs.takeIf { it > 0L }
+            else -> System.currentTimeMillis()
+        }
+        if (ts != null && ts > 0L) {
+            SimpleDateFormat("EEE, dd MMM yyyy, h:mm:ss a", Locale.US).format(Date(ts))
+        } else {
+            "${statsTrip?.date.orEmpty()}, ${statsTrip?.startTime.orEmpty()}".trim().trim(',').ifBlank {
+                SimpleDateFormat("EEE, dd MMM yyyy, h:mm:ss a", Locale.US).format(Date())
+            }
+        }
+    }
+    val liveDistanceKmFromPoints = remember(activePointsParsed) {
+        if (activePointsParsed.size < 2) 0.0 else {
+            var d = 0.0
+            for (i in 1 until activePointsParsed.size) {
+                d += SmartGpsFormatAndExport.haversineMeters(
+                    activePointsParsed[i - 1].lat,
+                    activePointsParsed[i - 1].lng,
+                    activePointsParsed[i].lat,
+                    activePointsParsed[i].lng
+                )
+            }
+            d / 1000.0
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -610,8 +639,8 @@ fun GpsPatrolScreen(
                 .fillMaxSize()
                 .background(GpsDarkSurface)
         ) {
-            // Top Header (#143627): ≡ | MAP | STATS pill | ⊕ ◇ ⋮ (24×7 સ્ટાફ removed)
-            Surface(color = PatrolForestGreen, shadowElevation = 6.dp) {
+            // Top Sticky Header (#2C4E49): ≡ | Outlined Single-Pill Switcher (STATISTICS ↔ MAP) | ⊕ ◇ ⋮
+            Surface(color = PatrolHeaderSlate, shadowElevation = 6.dp) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -627,43 +656,38 @@ fun GpsPatrolScreen(
                         Icon(Icons.Filled.Menu, contentDescription = "GPS પેટ્રોલિંગ Trips", tint = Color.White)
                     }
 
-                    // Center Compact 2-Option Pill Toggle: MAP | STATS
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    // Center-Left Outlined Single-Pill View Switcher
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        val isMapMode = activeTopTab == 0
                         Surface(
+                            onClick = { activeTopTab = if (isMapMode) 1 else 0 },
                             shape = RoundedCornerShape(999.dp),
                             color = Color.Transparent,
-                            border = BorderStroke(1.dp, PatrolHeritageGold.copy(alpha = 0.60f))
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.70f)),
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .testTag(if (isMapMode) "gps_switch_to_statistics_btn" else "gps_switch_to_map_btn")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
                             ) {
-                                listOf("MAP", "STATS").forEachIndexed { idx, label ->
-                                    val selected = activeTopTab == idx
-                                    Surface(
-                                        onClick = { activeTopTab = idx },
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = if (selected) PatrolHeritageGold else Color.Transparent,
-                                        modifier = Modifier
-                                            .heightIn(min = 36.dp)
-                                            .testTag("gps_top_tab_$idx")
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                fontFamily = HeaderEnglishSansFamily,
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.6.sp,
-                                                color = if (selected) PatrolForestGreen else Color.White,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
+                                Icon(
+                                    imageVector = if (isMapMode) Icons.Filled.BarChart else Icons.Filled.Map,
+                                    contentDescription = if (isMapMode) "STATISTICS" else "MAP",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (isMapMode) "STATISTICS" else "MAP",
+                                    fontFamily = HeaderEnglishSansFamily,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.6.sp,
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
@@ -735,41 +759,86 @@ fun GpsPatrolScreen(
                 }
             }
 
-            // Main Body: 0 = MAP, 1 = STATS
-            when (activeTopTab) {
-                1 -> {
-                    GpsPatrolStatisticsView(
-                        tripTitle = statsTitle,
-                        tripDateLabel = statsDateLabel,
-                        stats = statsObj,
-                        defaultAxis = advancedSettings.defaultChartAxis,
-                        useFeet = advancedSettings.altitudeUnit == GpsAltitudeUnit.FT,
-                        distanceUnit = advancedSettings.distanceUnit,
-                        slopeUnit = advancedSettings.slopeUnit,
-                        showForestPatrolStats = advancedSettings.showForestPatrolStats,
-                        movementDurationOverrideSec = movementDurationOverrideSec,
-                        onShare = {
-                            statsTrip?.let {
-                                GpsPatrolHelpers.exportAndShareTrip(
-                                    context, it, tripMetaMap[it.id], statsMarkers,
-                                    GpsExportFormat.GPX, advancedSettings.exportExtendedData
+            // Main Body: 0 = MAP, 1 = STATISTICS — shared floating Stop/Pause/Resume FABs + GNSS telemetry bar on BOTH screens
+            val handleRecordOrPause: () -> Unit = {
+                when {
+                    !activePatrol.isTracking -> {
+                        if (!hasLocPerm) {
+                            permLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
                                 )
-                            } ?: onShowMessage("શેર કરવા માટે પહેલા કોઈ ટ્રીપ સાચવો.")
-                        },
-                        onDownload = {
-                            statsTrip?.let {
-                                GpsPatrolHelpers.exportAndShareTrip(
-                                    context, it, tripMetaMap[it.id], statsMarkers,
-                                    GpsExportFormat.KML, advancedSettings.exportExtendedData
-                                )
-                            } ?: onShowMessage("ડાઉનલોડ કરવા માટે પહેલા કોઈ ટ્રીપ સાચવો.")
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                            )
+                        } else {
+                            overlayTrip = null
+                            localRecordedPoints = emptyList()
+                            sessionStartedAtMs = System.currentTimeMillis()
+                            val next = advancedSettings.copy(gpsPowerMode = GpsPowerAutoMode.ACTIVE_HIGH_ACCURACY)
+                            advancedSettings = next
+                            GpsPatrolLocalStore.saveAdvancedSettings(context, next)
+                            staffGpsViewModel.setPowerMode(SmartGpsPowerMode.HIGH_ACCURACY)
+                            onStartPatrol(effectiveBeat)
+                        }
+                    }
+                    activePatrol.isPaused -> onResumePatrol()
+                    else -> onPausePatrol()
                 }
-                else -> {
-                    // Full-bleed satellite forest map from top header to bottom edge (status bar floats translucently over bottom)
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            }
+            val handleStop: () -> Unit = {
+                if (advancedSettings.askBeforeEnding) {
+                    showStopDialog = true
+                } else {
+                    val next = advancedSettings.copy(gpsPowerMode = GpsPowerAutoMode.POWER_SAVER_PASSIVE)
+                    advancedSettings = next
+                    GpsPatrolLocalStore.saveAdvancedSettings(context, next)
+                    staffGpsViewModel.setPowerMode(SmartGpsPowerMode.PASSIVE)
+                    GpsPatrolLocalStore.clearActiveTripDraft(context)
+                    onEndPatrol("", true)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when (activeTopTab) {
+                    1 -> {
+                        GpsPatrolStatisticsView(
+                            tripTitle = statsTitle,
+                            tripDateLabel = statsDateLabel,
+                            stats = statsObj,
+                            defaultAxis = advancedSettings.defaultChartAxis,
+                            useFeet = advancedSettings.altitudeUnit == GpsAltitudeUnit.FT,
+                            distanceUnit = advancedSettings.distanceUnit,
+                            slopeUnit = advancedSettings.slopeUnit,
+                            showForestPatrolStats = advancedSettings.showForestPatrolStats,
+                            movementDurationOverrideSec = movementDurationOverrideSec,
+                            onShare = {
+                                statsTrip?.let {
+                                    GpsPatrolHelpers.exportAndShareTrip(
+                                        context, it, tripMetaMap[it.id], statsMarkers,
+                                        GpsExportFormat.GPX, advancedSettings.exportExtendedData
+                                    )
+                                } ?: onShowMessage("શેર કરવા માટે પહેલા કોઈ ટ્રીપ સાચવો.")
+                            },
+                            onDownload = {
+                                statsTrip?.let {
+                                    GpsPatrolHelpers.exportAndShareTrip(
+                                        context, it, tripMetaMap[it.id], statsMarkers,
+                                        GpsExportFormat.KML, advancedSettings.exportExtendedData
+                                    )
+                                } ?: onShowMessage("ડાઉનલોડ કરવા માટે પહેલા કોઈ ટ્રીપ સાચવો.")
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    else -> {
+                        // Reset mapReady when leaving MAP so WebView re-pushes polyline + Start/End markers upon return
+                        DisposableEffect(Unit) {
+                            onDispose { mapReady = false }
+                        }
                         EarthViewLeafletMap(
                             controller = mapController,
                             modifier = Modifier.fillMaxSize(),
@@ -791,7 +860,7 @@ fun GpsPatrolScreen(
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = GpsDarkPanel.copy(alpha = 0.92f),
-                                border = BorderStroke(1.dp, if (activeGuide != null) Color(0xFF4ADE80) else HeaderRoyalGold),
+                                border = BorderStroke(1.dp, if (activeGuide != null) PatrolMintAccent else HeaderRoyalGold),
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
                                     .padding(top = 10.dp, start = 12.dp, end = 12.dp)
@@ -804,7 +873,7 @@ fun GpsPatrolScreen(
                                     Icon(
                                         imageVector = if (activeGuide != null) Icons.Filled.Navigation else Icons.Filled.Route,
                                         contentDescription = null,
-                                        tint = if (activeGuide != null) Color(0xFF4ADE80) else HeroPillGoldBg,
+                                        tint = if (activeGuide != null) PatrolMintAccent else HeroPillGoldBg,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
@@ -829,16 +898,16 @@ fun GpsPatrolScreen(
                             }
                         }
 
-                        // Bottom-left accurate meter scale bar floating right above the translucent status bar
+                        // Bottom-left accurate meter scale bar floating right above the telemetry bar
                         GpsScaleBarBadge(
                             label = scaleLabel,
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .navigationBarsPadding()
-                                .padding(start = 14.dp, bottom = if (advancedSettings.showStatusPanel) 62.dp else 14.dp)
+                                .padding(start = 14.dp, bottom = if (advancedSettings.showStatusPanel) 64.dp else 14.dp)
                         )
 
-                        // Single right-edge vertical column: +, -, ◎ (gold), ▶ (start/pause recording)
+                        // Map Controls Column (+, -, My Location) positioned cleanly above recording FABs
                         GpsRightControlsColumn(
                             isTracking = activePatrol.isTracking,
                             isPaused = activePatrol.isPaused,
@@ -847,104 +916,85 @@ fun GpsPatrolScreen(
                             onMyLocation = {
                                 followLocation = true
                                 if (liveLat != null && liveLng != null) {
-                                    mapController.flyTo(liveLat!!, liveLng!!, 21)
+                                    mapController.flyTo(liveLat!!, liveLng!!, 17)
                                 } else {
                                     onShowMessage("GPS લોકેશન મેળવી રહ્યા છીએ...")
                                 }
                             },
-                            onRecordOrPause = {
-                                when {
-                                    !activePatrol.isTracking -> {
-                                        if (!hasLocPerm) {
-                                            permLauncher.launch(
-                                                arrayOf(
-                                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                                )
-                                            )
-                                        } else {
-                                            overlayTrip = null
-                                            localRecordedPoints = emptyList()
-                                            sessionStartedAtMs = System.currentTimeMillis()
-                                            val next = advancedSettings.copy(gpsPowerMode = GpsPowerAutoMode.ACTIVE_HIGH_ACCURACY)
-                                            advancedSettings = next
-                                            GpsPatrolLocalStore.saveAdvancedSettings(context, next)
-                                            staffGpsViewModel.setPowerMode(SmartGpsPowerMode.HIGH_ACCURACY)
-                                            onStartPatrol(effectiveBeat)
-                                        }
-                                    }
-                                    activePatrol.isPaused -> onResumePatrol()
-                                    else -> onPausePatrol()
-                                }
-                            },
-                            onStop = {
-                                if (advancedSettings.askBeforeEnding) {
-                                    showStopDialog = true
-                                } else {
-                                    val next = advancedSettings.copy(gpsPowerMode = GpsPowerAutoMode.POWER_SAVER_PASSIVE)
-                                    advancedSettings = next
-                                    GpsPatrolLocalStore.saveAdvancedSettings(context, next)
-                                    staffGpsViewModel.setPowerMode(SmartGpsPowerMode.PASSIVE)
-                                    GpsPatrolLocalStore.clearActiveTripDraft(context)
-                                    onEndPatrol("", true)
-                                }
-                            },
+                            onRecordOrPause = handleRecordOrPause,
+                            onStop = handleStop,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .navigationBarsPadding()
-                                .padding(end = 14.dp, bottom = if (advancedSettings.showStatusPanel) 64.dp else 14.dp)
+                                .padding(
+                                    end = 19.dp,
+                                    bottom = (if (advancedSettings.showStatusPanel) 66.dp else 18.dp) +
+                                        (if (activePatrol.isTracking) 132.dp else 72.dp)
+                                )
                         )
-
-                        // Bottom Translucent Dark-Green Geo Tracker Status Bar (anchored above safe-area)
-                        if (advancedSettings.showStatusPanel) {
-                            GpsCompactStatusBar(
-                                expanded = statusExpanded,
-                                onToggleExpand = { statusExpanded = !statusExpanded },
-                                speedKmh = liveSpeedKmh,
-                                gnssInfo = gnssInfo,
-                                accuracyMeters = liveAcc ?: activePatrol.lastAccuracyMeters.takeIf { it > 0f },
-                                liveLat = liveLat,
-                                liveLng = liveLng,
-                                liveAlt = liveAlt,
-                                headingDeg = headingDeg,
-                                elapsedSeconds = activePatrol.elapsedSeconds,
-                                distanceKm = activePatrol.distanceMeters / 1000.0,
-                                isTracking = activePatrol.isTracking,
-                                tracking24x7Enabled = trackingEnabled,
-                                showTrafficLight = advancedSettings.showTrafficLight,
-                                activeGpsMode = advancedSettings.gpsPowerMode,
-                                coordFormat = advancedSettings.coordFormat,
-                                distanceUnit = advancedSettings.distanceUnit,
-                                altitudeUnit = advancedSettings.altitudeUnit,
-                                movementDurationSec = movementDurationOverrideSec ?: activePatrol.elapsedSeconds,
-                                onSelectGpsMode = { mode ->
-                                    val next = advancedSettings.copy(gpsPowerMode = mode)
-                                    advancedSettings = next
-                                    GpsPatrolLocalStore.saveAdvancedSettings(context, next)
-                                    val mapped = when (mode) {
-                                        GpsPowerAutoMode.ACTIVE_HIGH_ACCURACY -> SmartGpsPowerMode.HIGH_ACCURACY
-                                        GpsPowerAutoMode.BALANCED -> SmartGpsPowerMode.BALANCED
-                                        GpsPowerAutoMode.POWER_SAVER_PASSIVE -> SmartGpsPowerMode.PASSIVE
-                                        GpsPowerAutoMode.OFF_MANUAL -> SmartGpsPowerMode.ULTRA_ECO
-                                    }
-                                    staffGpsViewModel.setPowerMode(mapped)
-                                    onShowMessage("GPS મોડ બદલાયો: ${mode.shortLabel}")
-                                },
-                                onToggle24x7 = {
-                                    if (trackingEnabled) staffGpsViewModel.pauseTracking()
-                                    else staffGpsViewModel.enableTrackingWithConsent()
-                                },
-                                onOpenCamera = onOpenGpsCamera,
-                                onOpenSos = onOpenSos,
-                                onCopyCoords = {
-                                    val txt = GpsPatrolHelpers.formatCoordinatePair(liveLat, liveLng, advancedSettings.coordFormat)
-                                    SmartGpsFormatAndExport.copyText(context, "GPS Coordinates", txt)
-                                    onShowMessage("કોઓર્ડિનેટ્સ કોપી થયા.")
-                                },
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                            )
-                        }
                     }
+                }
+
+                // Shared Bottom-Right Floating Recording FABs (Stop ■ + larger red Pause/Resume ⏸/▶) on BOTH screens
+                GpsRecordingActionFabs(
+                    isTracking = activePatrol.isTracking,
+                    isPaused = activePatrol.isPaused,
+                    onRecordOrPause = handleRecordOrPause,
+                    onStop = handleStop,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 14.dp, bottom = if (advancedSettings.showStatusPanel) 64.dp else 16.dp)
+                )
+
+                // Shared Sticky Bottom Telemetry Bar (#222728) on BOTH MAP and STATISTICS
+                if (advancedSettings.showStatusPanel) {
+                    GpsCompactStatusBar(
+                        expanded = statusExpanded,
+                        onToggleExpand = { statusExpanded = !statusExpanded },
+                        speedKmh = liveSpeedKmh,
+                        gnssInfo = gnssInfo,
+                        accuracyMeters = liveAcc ?: activePatrol.lastAccuracyMeters.takeIf { it > 0f },
+                        liveLat = liveLat,
+                        liveLng = liveLng,
+                        liveAlt = liveAlt,
+                        headingDeg = headingDeg,
+                        elapsedSeconds = activePatrol.elapsedSeconds,
+                        distanceKm = liveDistanceKmFromPoints,
+                        isTracking = activePatrol.isTracking,
+                        tracking24x7Enabled = trackingEnabled,
+                        showTrafficLight = advancedSettings.showTrafficLight,
+                        activeGpsMode = advancedSettings.gpsPowerMode,
+                        coordFormat = advancedSettings.coordFormat,
+                        distanceUnit = advancedSettings.distanceUnit,
+                        altitudeUnit = advancedSettings.altitudeUnit,
+                        movementDurationSec = movementDurationOverrideSec ?: 0L,
+                        onSelectGpsMode = { mode ->
+                            val next = advancedSettings.copy(gpsPowerMode = mode)
+                            advancedSettings = next
+                            GpsPatrolLocalStore.saveAdvancedSettings(context, next)
+                            val mapped = when (mode) {
+                                GpsPowerAutoMode.ACTIVE_HIGH_ACCURACY -> SmartGpsPowerMode.HIGH_ACCURACY
+                                GpsPowerAutoMode.BALANCED -> SmartGpsPowerMode.BALANCED
+                                GpsPowerAutoMode.POWER_SAVER_PASSIVE -> SmartGpsPowerMode.PASSIVE
+                                GpsPowerAutoMode.OFF_MANUAL -> SmartGpsPowerMode.ULTRA_ECO
+                            }
+                            staffGpsViewModel.setPowerMode(mapped)
+                            onShowMessage("GPS મોડ બદલાયો: ${mode.shortLabel}")
+                        },
+                        onToggle24x7 = {
+                            if (trackingEnabled) staffGpsViewModel.pauseTracking()
+                            else staffGpsViewModel.enableTrackingWithConsent()
+                        },
+                        onOpenCamera = onOpenGpsCamera,
+                        onOpenSos = onOpenSos,
+                        onCopyCoords = {
+                            val txt = GpsPatrolHelpers.formatCoordinatePair(liveLat, liveLng, advancedSettings.coordFormat)
+                            SmartGpsFormatAndExport.copyText(context, "GPS Coordinates", txt)
+                            onShowMessage("કોઓર્ડિનેટ્સ કોપી થયા.")
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
                 }
             }
         }

@@ -733,18 +733,25 @@ private fun AuthenticatedFieldShell(
             ) {
                 // Status bar safe area background strip so clock/battery never collide with scrolled cards
                 if (!showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
+                    val hasTopOverlay = showSosOverlay || showPbrOverlay || showLionIdOverlay ||
+                        showHierarchyOverlay || showStaffTreeOverlay || showSmartMeasureOverlay
+                    val useVanSamparkStatusBar = currentTab == MainTab.MORE &&
+                        (activeMoreModule == MoreModule.VAN_SAMPARK ||
+                            activeMoreModule == MoreModule.REPORTS_EXPORT) && !hasTopOverlay
                     val useLightForestStatusBar = (currentTab == MainTab.NAVIN_AI ||
                         (currentTab == MainTab.MORE &&
                             (activeMoreModule == MoreModule.TASK_MANAGEMENT ||
                                 activeMoreModule == MoreModule.NIGHT_DUTY_EAGLE ||
-                                activeMoreModule == MoreModule.VAN_SAMPARK ||
-                                activeMoreModule == MoreModule.INCIDENT_POR))) &&
-                        !showSosOverlay && !showPbrOverlay && !showLionIdOverlay &&
-                        !showHierarchyOverlay && !showStaffTreeOverlay && !showSmartMeasureOverlay
+                                activeMoreModule == MoreModule.INCIDENT_POR))) && !hasTopOverlay
+                    val statusBarColor = when {
+                        useVanSamparkStatusBar -> Color(0xFF143627)
+                        useLightForestStatusBar -> Color(0xFF3E7A5D)
+                        else -> HeaderDeepGreen
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(if (useLightForestStatusBar) Color(0xFF3E7A5D) else HeaderDeepGreen)
+                            .background(statusBarColor)
                             .windowInsetsTopHeight(WindowInsets.statusBars)
                     )
                 }

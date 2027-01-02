@@ -90,7 +90,7 @@ enum class MoreModule(val title: String, val subtitle: String, val icon: ImageVe
     DOCUMENTS("દસ્તાવેજ વ્યવસ્થાપન", "પરિપત્રો, ફાયર યોજના અને POR દસ્તાવેજો", Icons.Filled.Folder),
     NOTIFICATIONS("નોટિફિકેશન", "એલર્ટ, પેટ્રોલિંગ/POR/વેટ સૂચનાઓ અને ટાસ્ક રિમાઈન્ડર", Icons.Filled.Notifications),
     SECURITY_AUDIT("સુરક્ષા ઓડિટ", "લોગિન હિસ્ટ્રી, સિંક સ્ટેટસ, રોલ પરવાનગી અને ઓડિટ લોગ", Icons.Filled.VerifiedUser),
-    REPORTS_EXPORT("માસિક રિપોર્ટ", "Excel, CSV અને PDF એક્સપોર્ટ", Icons.Filled.Assessment),
+    REPORTS_EXPORT("માસિક રીપોર્ટ", "૧૮ અધિકૃત ફોર્મ, A4 PDF/PNG અને ઝેરોક્ષ પ્રિન્ટ", Icons.Filled.Assessment),
     BACKUP_SYNC("ડેટા બેકઅપ અને સિંક", "ક્લાઉડ સિંક, રિસ્ટોર અને JSON બેકઅપ", Icons.Filled.CloudSync),
     PROFILE_SETTINGS("સ્ટાફ પ્રોફાઇલ અને સેટિંગ્સ", "ભૂમિકા, 4-અંક PIN સુરક્ષા, ડાર્ક મોડ અને લોગઆઉટ", Icons.Filled.ManageAccounts),
     USER_MANAGEMENT("એકાઉન્ટ મેનેજમેન્ટ", "લોગિન એકાઉન્ટ્સ, દૂર (Remove) અને રોલ કંટ્રોલ (સુપર એડમિન)", Icons.Filled.AdminPanelSettings),
@@ -352,6 +352,33 @@ fun MoreHubScreen(
                 onBack = navigateBackFromModule,
                 onOpenGpsCamera = onOpenGpsCamera,
                 onStartInAppCall = onStartInAppCall,
+                onShowMessage = onShowMessage
+            )
+            return
+        }
+        if (initialModule == MoreModule.REPORTS_EXPORT) {
+            com.example.ui.monthlyreports.MonthlyReportsHubScreen(
+                session = session,
+                employees = employees,
+                attendance = attendance,
+                patrols = patrols,
+                wildlife = wildlife,
+                waterPoints = waterPoints,
+                incidents = incidents,
+                legacyExportContent = {
+                    ReportCenterSubScreen(
+                        employees = employees,
+                        attendance = attendance,
+                        diaries = diaries,
+                        wildlife = wildlife,
+                        waterPoints = waterPoints,
+                        nakaRecords = nakaRecords,
+                        incidents = incidents,
+                        sosAlerts = sosAlerts,
+                        onShowMessage = onShowMessage
+                    )
+                },
+                onBack = navigateBackFromModule,
                 onShowMessage = onShowMessage
             )
             return
@@ -646,17 +673,7 @@ fun MoreHubScreen(
                     auditLogs = auditLogs
                 )
 
-                MoreModule.REPORTS_EXPORT -> ReportCenterSubScreen(
-                    employees = employees,
-                    attendance = attendance,
-                    diaries = diaries,
-                    wildlife = wildlife,
-                    waterPoints = waterPoints,
-                    nakaRecords = nakaRecords,
-                    incidents = incidents,
-                    sosAlerts = sosAlerts,
-                    onShowMessage = onShowMessage
-                )
+                MoreModule.REPORTS_EXPORT -> Unit
 
                 MoreModule.BACKUP_SYNC -> BackupSyncSubScreen(
                     session = session,

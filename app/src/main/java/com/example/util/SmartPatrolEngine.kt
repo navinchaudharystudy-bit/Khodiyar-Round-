@@ -124,9 +124,9 @@ data class ActivePatrolRecoveryState(
 )
 
 object SmartPatrolEngine {
-    const val MAX_ACCEPTABLE_ACCURACY_METERS = 50f
+    const val MAX_ACCEPTABLE_ACCURACY_METERS = 150f
     const val MAX_WALKING_SPEED_KMH = 60.0
-    const val MIN_SAMPLE_DISTANCE_METERS = 3.0
+    const val MIN_SAMPLE_DISTANCE_METERS = 2.5
     const val MIN_SAMPLE_INTERVAL_MS = 1_000L
     const val STAY_POINT_RADIUS_METERS = 30.0
     const val STAY_POINT_MIN_DURATION_MS = 5 * 60_000L // 5 minutes
@@ -184,12 +184,17 @@ object SmartPatrolEngine {
         candidate: SmartTrackPoint,
         lowPowerMode: Boolean
     ): Boolean {
-        if (candidate.accuracy > MAX_ACCEPTABLE_ACCURACY_METERS) return false
-        if (previous == null) return true
+        // Always accept the first valid point so recording never gets stuck at Points: 0
+        if (previous == null) return candidate.lat != 0.0 && candidate.lng != 0.0
+        if (candidate.lat == 0.0 && candidate.lng == 0.0) return false
+        if (candidate.accuracy > 0f && candidate.accuracy > MAX_ACCEPTABLE_ACCURACY_METERS) return false
         val dist = haversineMeters(previous.lat, previous.lng, candidate.lat, candidate.lng)
         val elapsed = (candidate.timestamp - previous.timestamp).coerceAtLeast(0L)
-        val minDist = if (lowPowerMode) 30.0 else MIN_SAMPLE_DISTANCE_METERS
-        val minInterval = if (lowPowerMode) 25_000L else 3_000L
+        // Discard wild impossible GPS jumps (> 500m in < 3s or > 180 km/h)
+        if (dist > 500.0 && elapsed < 3_000L) return false
+        if (elapsed >= 1_000L && (dist / (elapsed / 1000.0)) * 3.6 > 180.0 && dist > 120.0) return false
+        val minDist = if (lowPowerMode) 20.0 else MIN_SAMPLE_DISTANCE_METERS
+        val minInterval = if (lowPowerMode) 15_000L else 2_500L
         return dist >= minDist || elapsed >= minInterval
     }
 

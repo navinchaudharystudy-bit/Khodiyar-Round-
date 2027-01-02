@@ -39,6 +39,7 @@ object VanSamparkRepository {
     private const val STORAGE_PREFIX = "khodiyarroundfieldapp/vault/chat_media"
     private const val PREFS_CACHE = "khodiyar_van_sampark_cache"
     private const val KEY_ROOMS = "cached_rooms_v1"
+    private const val KEY_MSG_PREFIX = "cached_msgs_v1_"
 
     fun loadCachedRooms(context: Context): List<ChatRoom> {
         val raw = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
@@ -114,6 +115,80 @@ object VanSamparkRepository {
                 .putString(KEY_ROOMS, arr.toString())
                 .apply()
         }
+    }
+
+    fun loadCachedMessages(context: Context, roomId: String): List<ChatMessage> {
+        if (roomId.isBlank()) return emptyList()
+        val raw = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
+            .getString(KEY_MSG_PREFIX + roomId, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<ChatMessage>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val readBy = mutableListOf<String>()
+                o.optJSONArray("readBy")?.let { ra ->
+                    for (j in 0 until ra.length()) ra.optString(j).takeIf { it.isNotBlank() }?.let(readBy::add)
+                }
+                list.add(
+                    ChatMessage(
+                        id = o.optString("id"),
+                        roomId = roomId,
+                        senderId = o.optString("senderId"),
+                        senderName = o.optString("senderName"),
+                        text = o.optString("text"),
+                        type = o.optString("type", ChatMessage.TYPE_TEXT),
+                        mediaUrl = o.optString("mediaUrl"),
+                        fileName = o.optString("fileName"),
+                        latitude = o.optDouble("latitude", 0.0),
+                        longitude = o.optDouble("longitude", 0.0),
+                        voiceDurationSec = o.optInt("voiceDurationSec", 0),
+                        createdAtMillis = o.optLong("createdAtMillis", 0L),
+                        readBy = readBy
+                    )
+                )
+            }
+            list.sortedBy { it.createdAtMillis }
+        }.getOrElse { emptyList() }
+    }
+
+    private fun saveCachedMessages(context: Context, roomId: String, messages: List<ChatMessage>) {
+        if (roomId.isBlank()) return
+        runCatching {
+            val arr = JSONArray()
+            messages.takeLast(150).forEach { m ->
+                arr.put(
+                    JSONObject()
+                        .put("id", m.id)
+                        .put("senderId", m.senderId)
+                        .put("senderName", m.senderName)
+                        .put("text", m.text)
+                        .put("type", m.type)
+                        .put("mediaUrl", m.mediaUrl)
+                        .put("fileName", m.fileName)
+                        .put("latitude", m.latitude)
+                        .put("longitude", m.longitude)
+                        .put("voiceDurationSec", m.voiceDurationSec)
+                        .put("createdAtMillis", m.createdAtMillis)
+                        .put("readBy", JSONArray(m.readBy))
+                )
+            }
+            context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_MSG_PREFIX + roomId, arr.toString())
+                .apply()
+        }
+    }
+
+    private fun upsertCachedRoom(context: Context, room: ChatRoom) {
+        val current = loadCachedRooms(context).toMutableList()
+        val idx = current.indexOfFirst { it.id == room.id }
+        if (idx >= 0) {
+            current[idx] = room
+        } else {
+            current.add(room)
+        }
+        saveCachedRooms(context, current.sortedByDescending { it.lastMessageTimeMillis })
     }
 
     private fun defaultSeedRooms(): List<ChatRoom> = listOf(
@@ -218,7 +293,8 @@ object VanSamparkRepository {
     }
 
     fun observeMessages(context: Context, roomId: String): Flow<List<ChatMessage>> = callbackFlow {
-        trySend(emptyList())
+        val cached = loadCachedMessages(context, roomId)
+        trySend(cached)
         val db = FirebaseSafeAccess.firestoreOrNull(context)
         if (db == null || roomId.isBlank() || FirebaseSafeAccess.authOrNull(context)?.currentUser == null) {
             awaitClose { }
@@ -235,9 +311,55 @@ object VanSamparkRepository {
                     return@addSnapshotListener
                 }
                 val msgs = snapshot?.documents?.mapNotNull { parseMessage(roomId, it) }.orEmpty()
-                trySend(msgs)
+                if (msgs.isNotEmpty() || snapshot?.metadata?.isFromCache == false) {
+                    saveCachedMessages(context, roomId, msgs)
+                    trySend(msgs)
+                }
             }
         awaitClose { reg.remove() }
+    }
+
+    private fun normalizeStaffName(raw: String): String =
+        raw.lowercase().replace(Regex("[.\\s,_\\-/()]+"), "").trim()
+
+    private fun normalizePhone(raw: String): String {
+        val digits = raw.filter { it.isDigit() }
+        return if (digits.length >= 10) digits.takeLast(10) else ""
+    }
+
+    private fun mergeTwoStaff(base: VanSamparkStaff, incoming: VanSamparkStaff): VanSamparkStaff {
+        val baseIsSynthetic = base.uid.startsWith("emp_")
+        val incomingIsSynthetic = incoming.uid.startsWith("emp_")
+        val chosenUid = when {
+            !baseIsSynthetic -> base.uid
+            !incomingIsSynthetic -> incoming.uid
+            else -> base.uid
+        }
+        val chosenName = when {
+            base.displayName.isBlank() || base.displayName == "વન સ્ટાફ" -> incoming.displayName.ifBlank { base.displayName }
+            incoming.displayName.length > base.displayName.length && !base.displayName.contains(".") -> base.displayName
+            else -> base.displayName
+        }
+        val chosenRank = when {
+            base.rank.isNotBlank() && base.rank != "વન સ્ટાફ" -> base.rank
+            incoming.rank.isNotBlank() && incoming.rank != "વન સ્ટાફ" -> incoming.rank
+            else -> base.rank.ifBlank { incoming.rank }.ifBlank { "વન સ્ટાફ" }
+        }
+        val chosenBeat = when {
+            base.beat.isNotBlank() && base.beat != "ખોડિયાર રાઉન્ડ" -> base.beat
+            incoming.beat.isNotBlank() && incoming.beat != "ખોડિયાર રાઉન્ડ" -> incoming.beat
+            else -> base.beat.ifBlank { incoming.beat }.ifBlank { "ખોડિયાર રાઉન્ડ" }
+        }
+        return VanSamparkStaff(
+            uid = chosenUid,
+            displayName = chosenName,
+            rank = chosenRank,
+            beat = chosenBeat,
+            phone = base.phone.ifBlank { incoming.phone },
+            email = base.email.ifBlank { incoming.email },
+            lastSeenMillis = maxOf(base.lastSeenMillis, incoming.lastSeenMillis),
+            isOnline = base.isOnline || incoming.isOnline
+        )
     }
 
     fun mergeStaffDirectory(
@@ -246,41 +368,63 @@ object VanSamparkRepository {
         employees: List<EmployeeEntity>,
         currentUid: String
     ): List<VanSamparkStaff> {
-        val byKey = linkedMapOf<String, VanSamparkStaff>()
+        val candidates = mutableListOf<VanSamparkStaff>()
         firestoreUsers.forEach { s ->
-            if (s.uid.isNotBlank() && s.uid != currentUid) byKey[s.uid] = s
+            if (s.uid.isNotBlank() && s.uid != currentUid && s.displayName.isNotBlank()) {
+                candidates.add(s)
+            }
         }
         accessUsers.forEach { u ->
             if (u.uid.isNotBlank() && u.uid != currentUid && !u.isRemovedOrBlocked) {
-                val existing = byKey[u.uid]
-                byKey[u.uid] = VanSamparkStaff(
-                    uid = u.uid,
-                    displayName = existing?.displayName?.ifBlank { u.displayName } ?: u.displayName.ifBlank { "વન સ્ટાફ" },
-                    rank = existing?.rank?.ifBlank { u.designation.ifBlank { u.accessLevel.shortLabel } }
-                        ?: u.designation.ifBlank { u.accessLevel.shortLabel },
-                    beat = existing?.beat?.ifBlank { u.assignedBeat } ?: u.assignedBeat.ifBlank { "ખોડિયાર રાઉન્ડ" },
-                    phone = existing?.phone?.ifBlank { u.mobileNumber } ?: u.mobileNumber,
-                    email = existing?.email?.ifBlank { u.email } ?: u.email,
-                    lastSeenMillis = maxOf(existing?.lastSeenMillis ?: 0L, u.lastLoginAtMillis),
-                    isOnline = existing?.isOnline == true || (System.currentTimeMillis() - u.lastLoginAtMillis) < 5 * 60_000L
+                candidates.add(
+                    VanSamparkStaff(
+                        uid = u.uid,
+                        displayName = u.displayName.ifBlank { "વન સ્ટાફ" },
+                        rank = u.designation.ifBlank { u.accessLevel.shortLabel },
+                        beat = u.assignedBeat.ifBlank { "ખોડિયાર રાઉન્ડ" },
+                        phone = u.mobileNumber,
+                        email = u.email,
+                        lastSeenMillis = u.lastLoginAtMillis,
+                        isOnline = (System.currentTimeMillis() - u.lastLoginAtMillis) < 5 * 60_000L
+                    )
                 )
             }
         }
         employees.filter { it.status != "INACTIVE" }.forEach { emp ->
-            val key = "emp_${emp.id}"
-            val nameExists = byKey.values.any { it.displayName.equals(emp.name.trim(), ignoreCase = true) }
-            if (!nameExists && emp.name.isNotBlank()) {
-                byKey[key] = VanSamparkStaff(
-                    uid = key,
-                    displayName = emp.name.trim(),
-                    rank = emp.effectiveDesignation(),
-                    beat = emp.assignedBeat.ifBlank { emp.postOrBeat.ifBlank { "ખોડિયાર રાઉન્ડ" } },
-                    phone = emp.mobileNumber,
-                    lastSeenMillis = emp.updatedAtMillis
+            if (emp.name.isNotBlank()) {
+                candidates.add(
+                    VanSamparkStaff(
+                        uid = "emp_${emp.id}",
+                        displayName = emp.name.trim(),
+                        rank = emp.effectiveDesignation(),
+                        beat = emp.assignedBeat.ifBlank { emp.postOrBeat.ifBlank { "ખોડિયાર રાઉન્ડ" } },
+                        phone = emp.mobileNumber,
+                        lastSeenMillis = emp.updatedAtMillis
+                    )
                 )
             }
         }
-        return byKey.values.sortedBy { it.displayName.lowercase() }
+
+        // Deduplicate by UID, normalized name (ignores dots/spaces/case), or 10-digit phone
+        val merged = mutableListOf<VanSamparkStaff>()
+        candidates.forEach { item ->
+            val normName = normalizeStaffName(item.displayName)
+            val normPhone = normalizePhone(item.phone)
+            val matchIdx = merged.indexOfFirst { existing ->
+                existing.uid == item.uid ||
+                    (normName.isNotBlank() && normalizeStaffName(existing.displayName) == normName) ||
+                    (normPhone.isNotBlank() && normalizePhone(existing.phone) == normPhone)
+            }
+            if (matchIdx >= 0) {
+                merged[matchIdx] = mergeTwoStaff(merged[matchIdx], item)
+            } else {
+                merged.add(item)
+            }
+        }
+        return merged.sortedWith(
+            compareByDescending<VanSamparkStaff> { it.isOnline }
+                .thenBy { it.displayName.lowercase() }
+        )
     }
 
     fun observeUsers(context: Context): Flow<List<VanSamparkStaff>> = callbackFlow {
@@ -338,8 +482,14 @@ object VanSamparkRepository {
             lastMessageTimeMillis = System.currentTimeMillis()
         )
         runCatching {
-            val db = FirebaseSafeAccess.firestoreOrNull(context) ?: return room
-            if (FirebaseSafeAccess.authOrNull(context)?.currentUser == null) return room
+            val db = FirebaseSafeAccess.firestoreOrNull(context) ?: run {
+                upsertCachedRoom(context, room)
+                return room
+            }
+            if (FirebaseSafeAccess.authOrNull(context)?.currentUser == null) {
+                upsertCachedRoom(context, room)
+                return room
+            }
             val ref = db.collection(COLLECTION_ROOMS).document(roomId)
             val snap = ref.get().await()
             if (!snap.exists()) {
@@ -353,15 +503,21 @@ object VanSamparkRepository {
                         "createdBy" to currentUid,
                         "lastMessage" to "",
                         "lastMessageTimeMillis" to room.lastMessageTimeMillis,
+                        "lastMessageTime" to FieldValue.serverTimestamp(),
                         "unreadCounts" to mapOf(currentUid to 0, peer.uid to 0),
                         "updatedAt" to FieldValue.serverTimestamp()
                     ),
                     SetOptions.merge()
                 ).await()
+                upsertCachedRoom(context, room)
             } else {
-                parseRoom(snap)?.let { return it }
+                parseRoom(snap)?.let {
+                    upsertCachedRoom(context, it)
+                    return it
+                }
             }
         }
+        upsertCachedRoom(context, room)
         return room
     }
 
@@ -422,9 +578,7 @@ object VanSamparkRepository {
         room: ChatRoom,
         message: ChatMessage
     ) {
-        val db = FirebaseSafeAccess.firestoreOrNull(context) ?: return
-        if (FirebaseSafeAccess.authOrNull(context)?.currentUser == null) return
-        val now = System.currentTimeMillis()
+        val now = if (message.createdAtMillis > 0L) message.createdAtMillis else System.currentTimeMillis()
         val preview = when (message.type) {
             ChatMessage.TYPE_IMAGE -> "📷 ફોટો"
             ChatMessage.TYPE_LOCATION -> "📍 GPS લોકેશન"
@@ -432,34 +586,60 @@ object VanSamparkRepository {
             ChatMessage.TYPE_VOICE -> "🎤 વોઈસ નોટ (${VanSamparkTimeFormat.formatDuration(message.voiceDurationSec)})"
             else -> message.text.take(120)
         }
+        val persistedMsg = message.copy(
+            createdAtMillis = now,
+            readBy = if (message.readBy.isEmpty()) listOf(message.senderId) else message.readBy
+        )
+
+        // Immediately cache locally so the message appears instantaneously and survives offline use
+        val existingMsgs = loadCachedMessages(context, room.id)
+        if (existingMsgs.none { it.id == persistedMsg.id }) {
+            saveCachedMessages(context, room.id, existingMsgs + persistedMsg)
+        }
+        upsertCachedRoom(
+            context,
+            room.copy(
+                lastMessage = preview,
+                lastMessageTimeMillis = now
+            )
+        )
+
+        val db = FirebaseSafeAccess.firestoreOrNull(context) ?: return
+        if (FirebaseSafeAccess.authOrNull(context)?.currentUser == null) return
         val msgPayload = hashMapOf<String, Any>(
-            "senderId" to message.senderId,
-            "senderName" to message.senderName,
-            "text" to message.text,
-            "type" to message.type,
-            "mediaUrl" to message.mediaUrl,
-            "fileName" to message.fileName,
-            "latitude" to message.latitude,
-            "longitude" to message.longitude,
-            "voiceDurationSec" to message.voiceDurationSec,
+            "senderId" to persistedMsg.senderId,
+            "senderName" to persistedMsg.senderName,
+            "text" to persistedMsg.text,
+            "type" to persistedMsg.type,
+            "mediaUrl" to persistedMsg.mediaUrl,
+            "fileName" to persistedMsg.fileName,
+            "latitude" to persistedMsg.latitude,
+            "longitude" to persistedMsg.longitude,
+            "voiceDurationSec" to persistedMsg.voiceDurationSec,
             "createdAtMillis" to now,
             "createdAt" to FieldValue.serverTimestamp(),
-            "readBy" to listOf(message.senderId)
+            "readBy" to persistedMsg.readBy
         )
         runCatching {
             val roomRef = db.collection(COLLECTION_ROOMS).document(room.id)
-            roomRef.collection(SUB_MESSAGES).document(message.id).set(msgPayload).await()
+            roomRef.collection(SUB_MESSAGES).document(persistedMsg.id).set(msgPayload).await()
             val unreadUpdates = mutableMapOf<String, Any>()
             room.members.forEach { uid ->
-                if (uid == message.senderId) {
+                if (uid == persistedMsg.senderId) {
                     unreadUpdates["unreadCounts.$uid"] = 0
                 } else {
                     unreadUpdates["unreadCounts.$uid"] = FieldValue.increment(1L)
                 }
             }
             val meta = mutableMapOf<String, Any>(
+                "type" to room.type,
+                "name" to room.name,
+                "iconEmoji" to room.iconEmoji,
+                "members" to room.members,
+                "memberNames" to room.memberNames,
                 "lastMessage" to preview,
                 "lastMessageTimeMillis" to now,
+                "lastMessageTime" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             meta.putAll(unreadUpdates)
