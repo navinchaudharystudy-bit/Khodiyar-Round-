@@ -733,10 +733,12 @@ private fun AuthenticatedFieldShell(
             ) {
                 // Status bar safe area background strip so clock/battery never collide with scrolled cards
                 if (!showGpsCameraOverlay && !showStaffGpsOverlay && !showDigitalFootprintOverlay && !showRegistersOverlay) {
-                    val useLightForestStatusBar = currentTab == MainTab.MORE &&
-                        (activeMoreModule == MoreModule.TASK_MANAGEMENT ||
-                            activeMoreModule == MoreModule.NIGHT_DUTY_EAGLE ||
-                            activeMoreModule == MoreModule.VAN_SAMPARK) &&
+                    val useLightForestStatusBar = (currentTab == MainTab.NAVIN_AI ||
+                        (currentTab == MainTab.MORE &&
+                            (activeMoreModule == MoreModule.TASK_MANAGEMENT ||
+                                activeMoreModule == MoreModule.NIGHT_DUTY_EAGLE ||
+                                activeMoreModule == MoreModule.VAN_SAMPARK ||
+                                activeMoreModule == MoreModule.INCIDENT_POR))) &&
                         !showSosOverlay && !showPbrOverlay && !showLionIdOverlay &&
                         !showHierarchyOverlay && !showStaffTreeOverlay && !showSmartMeasureOverlay
                     Box(
@@ -1424,13 +1426,28 @@ private fun AuthenticatedFieldShell(
                                         showStaffGpsOverlay = false
                                         showHierarchyOverlay = false
                                         showStaffTreeOverlay = false
+                                        showSmartMeasureOverlay = false
+                                        showGpsCameraOverlay = false
+                                        showDigitalFootprintOverlay = false
+                                        showRegistersOverlay = false
                                         when (routeKey) {
                                             "TAB_HOME" -> { currentTab = MainTab.HOME; activeMoreModule = null }
                                             "TAB_ATTENDANCE" -> { currentTab = MainTab.ATTENDANCE; activeMoreModule = null }
                                             "TAB_DIARY" -> { currentTab = MainTab.DIARY; activeMoreModule = null }
+                                            "GPS_CAMERA_OVERLAY" -> showGpsCameraOverlay = true
+                                            "REGISTERS_OVERLAY" -> showRegistersOverlay = true
+                                            "STAFF_GPS_OVERLAY" -> showStaffGpsOverlay = true
+                                            "DIGITAL_FOOTPRINT_OVERLAY" -> showDigitalFootprintOverlay = true
+                                            "SMART_MEASURE_OVERLAY" -> showSmartMeasureOverlay = true
+                                            "HIERARCHY_OVERLAY" -> showHierarchyOverlay = true
+                                            "STAFF_TREE_OVERLAY" -> showStaffTreeOverlay = true
                                             "PBR_OVERLAY" -> showPbrOverlay = true
                                             "LION_OVERLAY" -> showLionIdOverlay = true
                                             "SOS_OVERLAY" -> showSosOverlay = true
+                                            "SETTINGS" -> {
+                                                currentTab = MainTab.MORE
+                                                activeMoreModule = MoreModule.PROFILE_SETTINGS
+                                            }
                                             else -> {
                                                 val module = runCatching { MoreModule.valueOf(routeKey) }.getOrNull()
                                                 if (module != null) {
@@ -1453,7 +1470,14 @@ private fun AuthenticatedFieldShell(
                                     onOpenSettings = {
                                         currentTab = MainTab.MORE
                                         activeMoreModule = MoreModule.PROFILE_SETTINGS
-                                    }
+                                    },
+                                    actionContext = com.example.ui.ai.NavinAiActionContext(
+                                        session = session,
+                                        currentUserId = currentUserId,
+                                        employees = employees,
+                                        attendance = attendance,
+                                        accessUsers = allAccessUsers
+                                    )
                                 )
                             }
 

@@ -1292,13 +1292,22 @@ class ForestFieldViewModel(
     }
 
     fun saveIncident(entity: IncidentEntity) {
-        if (entity.recordCategory == "OFFICIAL_POR" && !session.value.role.canManagePorOfficial) {
-            showMessage("માત્ર વનપાલ અધિકૃત POR રજીસ્ટર નોંધ બનાવી શકે છે.")
+        val levelKey = session.value.accessLevel.trim().lowercase()
+        val isAdminOrSuper = if (levelKey.isNotBlank()) {
+            levelKey == "super_admin" || levelKey == "admin"
+        } else {
+            session.value.role.canManagePorOfficial
+        }
+        if (entity.recordCategory == "OFFICIAL_POR" && !isAdminOrSuper) {
+            showMessage("માત્ર સુપર એડમિન અથવા એડમિન મંડળી અધિકૃત FOR નોંધ બનાવી કે બદલી શકે છે.")
             return
         }
         viewModelScope.launch {
             repository.saveIncident(entity.copy(ownerUid = currentUserId), actorName(), actorRole())
-            showMessage("ઘટના / POR નોંધ સાચવવામાં આવી.")
+            showMessage(
+                if (entity.recordCategory == "OFFICIAL_POR") "મંડળી અધિકૃત FOR નોંધ સાચવવામાં આવી."
+                else "પ્રાથમિક ઘટના નોંધ સાચવવામાં આવી."
+            )
         }
     }
 

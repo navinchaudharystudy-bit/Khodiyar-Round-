@@ -139,7 +139,8 @@ fun NavinAiChatScreen(
     showEmbeddedHeader: Boolean = true,
     showModeSwitch: Boolean = true,
     canvasBg: Color = NavinAiCanvasBg,
-    onGlobeClick: (() -> Unit)? = null
+    onGlobeClick: (() -> Unit)? = null,
+    actionContext: NavinAiActionContext = NavinAiActionContext(session = session)
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -330,35 +331,21 @@ fun NavinAiChatScreen(
         val hasAttachment = attachedBitmap != null || !attachedPdfBase64.isNullOrBlank()
         if ((text.isEmpty() && !hasAttachment) || isSending) return
 
-        // Instant app-command execution stays active in Smart Agent mode
+        // Instant Jarvis & app-command execution stays active in Smart Agent mode
         if (!hasAttachment && activeMode == NavinAiMode.SMART_AGENT) {
             val instant = NavinAiAgentRouter.detectInstantAction(text)
             if (instant != null) {
                 inputText = ""
-                when (instant) {
-                    is NavinAiAgentAction.SaveToDiary -> {
-                        onSaveReplyToDiary(instant.noteText)
-                        onAgentExchange(
-                            text,
-                            "> ડાયરીમાં નોંધ સેવ થઈ\n• વિગત: ${instant.noteText}\nપરિણામ / નિષ્કર્ષ: તમારી આજની દૈનિક ડાયરીમાં નોંધ ઉમેરાઈ ગઈ છે."
-                        )
-                    }
-                    is NavinAiAgentAction.AddTask -> {
-                        onAddTaskFromAgent(instant.taskTitle)
-                        onAgentExchange(
-                            text,
-                            "> ટાસ્ક ઉમેરાઈ ગયો\n• કામ: ${instant.taskTitle}\nપરિણામ / નિષ્કર્ષ: ટાસ્ક મેનેજરમાં નવું કામ નોંધાઈ ગયું છે."
-                        )
-                    }
-                    is NavinAiAgentAction.Navigate -> {
-                        onAgentExchange(
-                            text,
-                            "> સ્ક્રીન ખુલી રહી છે\n• વિભાગ: ${instant.labelGu}\nપરિણામ / નિષ્કર્ષ: '${instant.labelGu}' વિભાગ ખોલવામાં આવ્યો છે."
-                        )
-                        onShowMessage("${instant.labelGu} ખોલાઈ રહ્યું છે...")
-                        onNavigateFromAgent(instant.routeKey)
-                    }
-                }
+                val execResult = NavinAiNativeExecutor.executeAction(
+                    context = context,
+                    action = instant,
+                    actionContext = actionContext,
+                    onNavigate = onNavigateFromAgent,
+                    onSaveToDiary = onSaveReplyToDiary,
+                    onAddTask = onAddTaskFromAgent,
+                    onShowMessage = onShowMessage
+                )
+                onAgentExchange(text, execResult.replyText)
                 return
             }
         }

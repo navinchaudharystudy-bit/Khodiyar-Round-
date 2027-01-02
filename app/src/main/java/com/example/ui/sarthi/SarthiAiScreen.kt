@@ -103,7 +103,8 @@ fun SarthiAiScreen(
     modeSwitchBar: (@Composable (SarthiPalette) -> Unit)? = null,
     customBody: (@Composable (SarthiPalette) -> Unit)? = null,
     onCustomBodyBack: (() -> Unit)? = null,
-    onCustomNewChat: (() -> Unit)? = null
+    onCustomNewChat: (() -> Unit)? = null,
+    onInterceptCommand: ((String) -> Boolean)? = null
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as Application
@@ -235,7 +236,10 @@ fun SarthiAiScreen(
             if (spoken.isNotBlank()) {
                 inputText = spoken
                 if (pendingAutoSpeakAfterVoice) {
-                    vm.sendMessage(spoken, fieldSummaryHint)
+                    val handled = onInterceptCommand?.invoke(spoken) == true
+                    if (!handled) {
+                        vm.sendMessage(spoken, fieldSummaryHint)
+                    }
                     inputText = ""
                 }
             }
@@ -281,7 +285,7 @@ fun SarthiAiScreen(
         if (palette.isDark) {
             Brush.verticalGradient(listOf(palette.background, palette.background))
         } else {
-            Brush.verticalGradient(listOf(com.example.ui.ai.NavinCreamCanvas, Color(0xFFEDF2E7)))
+            Brush.verticalGradient(listOf(Color(0xFFF5F3EC), Color(0xFFEEECE2)))
         }
     }
 
@@ -295,10 +299,95 @@ fun SarthiAiScreen(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            // ─── 1. Shared Official Deep Forest Header ───────────────────────────
-            com.example.ui.ai.NavinAiOfficialForestHeader(
-                onMenuClick = { showHistoryDrawer = true }
-            )
+            // ─── 1. Light Forest Green (#3E7A5D) Navin AI Header ────────────────
+            Surface(
+                color = Color(0xFF3E7A5D),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { showHistoryDrawer = true },
+                            modifier = Modifier.testTag("navin_header_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Menu,
+                                contentDescription = "મેનુ અને ચેટ હિસ્ટ્રી",
+                                tint = Color.White,
+                                modifier = Modifier.size(25.dp)
+                            )
+                        }
+
+                        com.example.ui.ai.NavinAiLogo(
+                            size = 28.dp,
+                            primaryColor = Color.White,
+                            accentColor = Color(0xFFEBD17E),
+                            contentDescription = headerTitle
+                        )
+                        Spacer(Modifier.width(10.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = headerTitle,
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                lineHeight = 22.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "આપનો ડિજિટલ સહાયક",
+                                fontFamily = NotoSansGujaratiFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
+                                color = Color(0xFFF5F3EC).copy(alpha = 0.92f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                if (onCustomNewChat != null) onCustomNewChat() else vm.startNewChat()
+                            },
+                            modifier = Modifier.testTag("navin_header_new_chat_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddComment,
+                                contentDescription = "નવી ચેટ",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.img_gfd_official_logo),
+                            contentDescription = "ગુજરાત વન વિભાગ",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(Color(0xFFB58D31))
+                    )
+                }
+            }
 
             // Segmented Mode Switch flush under header: LEFT = "સામાન્ય ચેટ" (default active) | RIGHT = "સ્માર્ટ એજન્ટ"
             if (modeSwitchBar != null) {
@@ -314,13 +403,112 @@ fun SarthiAiScreen(
                     customBody(palette)
                 }
             } else {
-            // ─── 2. Clean Full-Screen Open Chat Area (no cards, no back pill) ──
+            // ─── 2. Clean Full-Screen Chat Area / Center Greeting ───────────────
             if (state.messages.isEmpty()) {
-                Spacer(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                )
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF143627),
+                        border = BorderStroke(2.dp, Color(0xFFB58D31)),
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            com.example.ui.ai.NavinAiLogo(
+                                size = 36.dp,
+                                primaryColor = Color.White,
+                                accentColor = Color(0xFFEBD17E),
+                                contentDescription = headerTitle
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = welcomeHeadline,
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 21.sp,
+                        color = if (palette.isDark) palette.textPrimary else Color(0xFF143627),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "બોલીને કે લખીને ટોર્ચ, કોલ, એપ નિયંત્રણ, લાઈવ હાજરી, પેટ્રોલિંગ અને AI સહાય મેળવો",
+                        fontFamily = NotoSansGujaratiFontFamily,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = if (palette.isDark) palette.textMuted else Color(0xFF3E5A4C),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    val quickCommands = listOf(
+                        "ટોર્ચ ચાલુ કરો" to Icons.Outlined.FlashlightOn,
+                        "ઇગલમાં કોલ કરો" to Icons.Outlined.Call,
+                        "આજે કોણ હાજર છે?" to Icons.Outlined.HowToReg,
+                        "5:30 PM ઇગલ રિપોર્ટ તૈયાર કરો" to Icons.Outlined.Summarize,
+                        "મારી આગામી નાઈટ ડ્યુટી ક્યારે છે?" to Icons.Outlined.NightsStay,
+                        "નાઈટપત્રક ખોલો" to Icons.Outlined.OpenInNew
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        quickCommands.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pair.forEach { (cmdText, icon) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (palette.isDark) palette.cardSurface else Color.White,
+                                        border = BorderStroke(1.dp, Color(0xFFB58D31).copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                val handled = onInterceptCommand?.invoke(cmdText) == true
+                                                if (!handled) vm.sendMessage(cmdText, fieldSummaryHint)
+                                            }
+                                            .testTag("navin_quick_cmd_${cmdText.hashCode()}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                tint = Color(0xFF3E7A5D),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = cmdText,
+                                                fontFamily = NotoSansGujaratiFontFamily,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp,
+                                                color = if (palette.isDark) palette.textPrimary else Color(0xFF143627),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
                 LazyColumn(
                     state = listState,
@@ -407,7 +595,12 @@ fun SarthiAiScreen(
                     if (state.isGenerating) {
                         vm.cancelGeneration()
                     } else if (inputText.isNotBlank() || state.pendingAttachment != null) {
-                        vm.sendMessage(inputText, fieldSummaryHint)
+                        val toSend = inputText.trim()
+                        val handled = state.pendingAttachment == null &&
+                            onInterceptCommand?.invoke(toSend) == true
+                        if (!handled) {
+                            vm.sendMessage(inputText, fieldSummaryHint)
+                        }
                         inputText = ""
                     }
                 }

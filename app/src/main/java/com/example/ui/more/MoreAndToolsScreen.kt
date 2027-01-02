@@ -78,7 +78,7 @@ enum class MoreModule(val title: String, val subtitle: String, val icon: ImageVe
     FIELD_REGISTERS("રજિસ્ટર", "હદબાણ, રેસ્ક્યુ, મારણ, વન્યપ્રાણી અવલોકન અને કસ્ટમ રજિસ્ટર", Icons.Filled.FolderCopy),
     WATER_POINTS("વોટર પોઈન્ટ", "પાણીના કુંડ, સ્તર ચાર્ટ અને તપાસ ઇતિહાસ", Icons.Filled.WaterDrop),
     NAKA_REGISTER("નાકા નોંધ", "વાહન પ્રવેશ/બહાર, મુલાકાતી અને શંકાસ્પદ નોંધ", Icons.Filled.DirectionsCar),
-    INCIDENT_POR("POR / ઘટના", "પ્રાથમિક ઘટના અને અધિકૃત POR રજીસ્ટર", Icons.Filled.Gavel),
+    INCIDENT_POR("મંડળી અધિકૃત FOR", "પ્રાથમિક ઘટના અને મંડળી અધિકૃત FOR (સ્થળ પ્રત)", Icons.Filled.Gavel),
     GPS_PATROL("GPS પેટ્રોલિંગ", "ઓફલાઈન Geo-Tracker નકશો, ટ્રેકિંગ, આંકડા અને સેટિંગ્સ", Icons.Filled.Public),
     STAFF_GPS_TRACKING("24×7 સ્ટાફ GPS ટ્રેકિંગ", "લાઇવ ટીમ લોકેશન, પ્લેબેક, 24ક. રિપોર્ટ અને PDF/Excel/KML", Icons.Filled.MyLocation),
     DEPARTMENT_HIERARCHY("વિભાગ પદાનુક્રમ / Department Hierarchy", "7-લેવલ પદાનુક્રમ, સંપર્ક ડિરેક્ટરી અને PDF/WhatsApp", Icons.Filled.ManageAccounts),
@@ -327,6 +327,18 @@ fun MoreHubScreen(
                 attendance = attendance,
                 currentUserId = currentUserId,
                 onBack = navigateBackFromModule,
+                onShowMessage = onShowMessage
+            )
+            return
+        }
+        if (initialModule == MoreModule.INCIDENT_POR) {
+            com.example.ui.forreport.OfficialForHubScreen(
+                session = session,
+                incidents = incidents,
+                accessLevel = accessLevel,
+                currentUserId = currentUserId,
+                onBack = navigateBackFromModule,
+                onSaveIncident = onSaveIncident,
                 onShowMessage = onShowMessage
             )
             return

@@ -60,7 +60,11 @@ fun NavinAiUnifiedHub(
     onSaveReplyToDiary: (String) -> Unit,
     onAddTaskFromAgent: (String) -> Unit,
     onShowMessage: (String) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    actionContext: NavinAiActionContext = NavinAiActionContext(
+        session = session,
+        currentUserId = currentUserId
+    )
 ) {
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(NavinAiUnifiedTab.GENERAL_CHAT) }
@@ -68,6 +72,28 @@ fun NavinAiUnifiedHub(
 
     LaunchedEffect(activeTab, navinAiMessages.size) {
         legacySessions = NavinAiChatHistoryStore.loadSessions(context)
+    }
+
+    val handleInterceptCommand: (String) -> Boolean = { rawText ->
+        val action = NavinAiAgentRouter.detectInstantAction(rawText)
+        if (action == null) {
+            false
+        } else {
+            val res = NavinAiNativeExecutor.executeAction(
+                context = context,
+                action = action,
+                actionContext = actionContext,
+                onNavigate = onNavigateFromAgent,
+                onSaveToDiary = onSaveReplyToDiary,
+                onAddTask = onAddTaskFromAgent,
+                onShowMessage = onShowMessage
+            )
+            onAgentExchange(rawText.trim(), res.replyText)
+            if (action !is NavinAiAgentAction.Navigate) {
+                activeTab = NavinAiUnifiedTab.SMART_AGENT
+            }
+            true
+        }
     }
 
     SarthiAiScreen(
@@ -94,6 +120,7 @@ fun NavinAiUnifiedHub(
                 onSelectTab = { activeTab = it }
             )
         },
+        onInterceptCommand = handleInterceptCommand,
         customBody = if (activeTab == NavinAiUnifiedTab.SMART_AGENT) {
             {
                 NavinAiChatScreen(
@@ -116,7 +143,8 @@ fun NavinAiUnifiedHub(
                     onGlobeClick = {
                         activeTab = NavinAiUnifiedTab.GENERAL_CHAT
                         onShowMessage("વેબ સર્ચ માટે સામાન્ય ચેટ ખોલાઈ ગઈ છે.")
-                    }
+                    },
+                    actionContext = actionContext
                 )
             }
         } else {
